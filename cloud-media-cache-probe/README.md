@@ -10,6 +10,12 @@ M1 contains only:
 
 M1 does not implement cache, decode, scrub, playback, audio, Worker, timeline integration or export. Do not proceed to M2 or Step C based only on a successful mock test.
 
+## P0-only browser validation
+
+Use the standalone [P0 Browser Validation page](../p0_browser_validation.html) first when checking a real browser. It runs the existing `runP0()` implementation and displays the four required checks, environment details and offline synthetic self-test results. It does not load Google SDKs, request credentials, access Google Drive, or run P1. The result JSON is generated locally by the browser and is not uploaded.
+
+Open it over the GitHub Pages HTTPS URL on each device. `secure-context` must be `true`; do not bypass that requirement if it fails.
+
 ## Public page
 
 GitHub Pages URL:
