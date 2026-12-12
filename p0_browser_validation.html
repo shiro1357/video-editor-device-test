@@ -217,6 +217,17 @@ function resetView() {
 runButton.addEventListener('click', async () => {
   runButton.disabled = true;
   resetButton.disabled = true;
+  latestResult = null;
+  downloadButton.disabled = true;
+  copyButton.disabled = true;
+  byId('json').value = '実行中…';
+  byId('copy-status').textContent = '';
+  renderList('requirements', [{label:'実行中',description:'P0の判定を待っています。'}],
+    () => 'unknown', x => x.label, x => x.description);
+  renderList('self-tests', [{label:'実行中',description:'合成データによる自己テストを実行しています。'}],
+    () => 'unknown', x => x.label, x => x.description);
+  byId('environment').textContent = '実行中…';
+  byId('capabilities').textContent = '実行中…';
   byId('overall').className = 'summary idle';
   byId('overall').textContent = 'P0実行中…';
   try {
