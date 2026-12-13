@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A-02 Touch Timeline Validation</title>
+<style>
+:root{--bg:#f4f4f6;--fg:#1c1c1e;--sub:#6b6b70;--card:#fff;--ac:#0a84ff;--line:#c4c4ca;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111113;--fg:#f2f2f4;--sub:#9a9aa0;--card:#1c1c1f;--ac:#4da3ff;--line:#48484d}}
+:root[data-theme="dark"]{--bg:#111113;--fg:#f2f2f4;--sub:#9a9aa0;--card:#1c1c1f;--ac:#4da3ff;--line:#48484d}
+*{box-sizing:border-box}
+html,body{background:var(--bg)}
+body{margin:0 auto;color:var(--fg);font:15px/1.5 -apple-system,"Hiragino Sans",sans-serif;max-width:900px;padding:12px}
+.notice{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;background:var(--card)}
+.notice h1{font-size:18px;margin:0 0 6px}
+.notice p{margin:6px 0}
+.checks{display:grid;gap:7px;margin-top:8px}
+.checks label{display:flex;gap:8px;align-items:flex-start}
+.checks input{margin-top:4px}
+.card{background:var(--card);border-radius:12px;padding:10px;margin-bottom:10px}
+canvas{display:block;width:100%}
+#t{height:84px;touch-action:none;background:var(--bg);border-radius:8px;cursor:grab}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+button{background:var(--ac);color:#fff;border:0;border-radius:10px;padding:10px 16px;font-size:15px;touch-action:manipulation}
+select{font-size:15px;padding:6px;border-radius:8px}
+small{color:var(--sub);font-size:12.5px}
+#info{font-variant-numeric:tabular-nums;font-weight:600;margin:0 0 8px}
+</style></head>
+<body>
+<section class="notice">
+  <h1>A-02 Touch Timeline — 実機検証用</h1>
+  <p><strong>実験候補版 / 未承認</strong>。製品版ではありません。タイムラインのドラッグ・慣性・ピンチズーム・目盛りの表示を、iPad Safariなどの実機で確認するための独立ページです。</p>
+  <p>このページは選択したファイルを読み込まず、Google Driveや外部APIへ通信しません。検証結果も自動送信・保存しません。</p>
+  <div class="checks" aria-label="実機確認項目">
+    <label><input type="checkbox"> 初期ズームでゆっくりドラッグし、1フレームを狙える</label>
+    <label><input type="checkbox"> 最大ズームで指の動きに正確に追従する</label>
+    <label><input type="checkbox"> 最小ズームで先頭・末尾の吸着が弱まり、操作しやすい</label>
+    <label><input type="checkbox"> 速くドラッグして離すと慣性で動き、整数フレームで停止する</label>
+    <label><input type="checkbox"> 2本指ピンチ中に再生位置がずれない</label>
+    <label><input type="checkbox"> ピンチから1本指ドラッグへ移るときに位置が飛ばない</label>
+    <label><input type="checkbox"> ピンチ中に片方の指が操作中断されても、不自然な動作をしない</label>
+    <label><input type="checkbox"> ホームバー・通知などで中断した後、勝手に動き続けない</label>
+    <label><input type="checkbox"> 縦向き・横向き、ライト・ダークで点とラベルが見やすい</label>
+  </div>
+  <p><small>チェックはこのページ上だけの一時的な目印です。結果をChatGPTへ報告するときは、端末名・OS/iPadOS・ブラウザ版、気になった操作、必要ならスクリーンショットを添えてください。</small></p>
+</section>
+<div class="card">
+  <div id="info">–</div>
+  <canvas id="t"></canvas>
+  <div class="row">
+    <button id="bk">◀ 1</button><button id="fw">1 ▶</button>
+    <small>ズーム</small><input id="zm" type="range" min="0" max="100" step="0.5" value="69">
+    <small>fps</small><select id="fp"><option>24</option><option>30</option><option selected>59.14</option><option>60</option></select>
+  </div>
+  <small style="display:block;margin-top:8px">ドラッグで移動(離すと慣性→最寄りフレームに停止)、2本指でズーム。映像は付いていません。</small>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const tc=$('#t'),tx=tc.getContext('2d');
+// ---- 状態(映像・編集なし: 総フレーム数TNと位置posだけ) ----
+const TN=10640;let fps=59.14,pos=0,raw=0,PX=10,chain=[1],cuts=[];
+let COL={sub:'#888',ac:'#0a84ff'};
+function refreshCol(){const c=getComputedStyle(document.documentElement);COL={sub:c.getPropertyValue('--sub'),ac:c.getPropertyValue('--ac')}}
+
+// ==== 実験用の仮デフォルト(未承認。iPadで確認しながら調整する値はここに集約) ====
+const CFG={
+  // 点の目盛り(長さはCSS px)。dotRadiusは細かい階層→粗い階層の順
+  ruler:{minSpacing:7,labelMinSpacing:60,dotRadius:[1.25,1.75,2.5,3.25],dotY:10,labelY:28,labelOffsetX:3,labelSize:11},
+  // 吸着の強さのズーム依存: PX>=fullPXは従来どおり(倍率1)、PX<=farPXでfarScale倍、その間は対数補間(PX=1フレームあたりのpx)
+  tickDetent:{fullPX:3,farPX:0.5,farScale:0.6},          // 目盛りの吸着
+  edgeSnap:{fullPX:3,farPX:0.5,farScale:1/3,             // 両端とcutsの吸引
+    radius:24,plateau:10,dead:3,speed:0.1},              // 倍率1のときの範囲(px)と速度倍率(従来値)
+};
+function zoomScale(c){const t=Math.max(0,Math.min(1,Math.log(PX/c.farPX)/Math.log(c.fullPX/c.farPX)));return c.farScale+(1-c.farScale)*t}
+
+// ---- 目盛りの階層(入れ子) ----
+function mkChain(sec){let c;if(sec%10===0){c=[1,5,10];const h=sec/2;if(h>10&&h%10===0)c.push(h);if(sec>10)c.push(sec)}
+  else if(sec%2===0){c=[1];if(sec%4===0)c.push(sec/4);c.push(sec/2,sec)}   // 24fpsなど: 1・1/4秒・1/2秒・1秒
+  else{c=[sec];let cur=sec;while(cur>1){let sp=2;while(cur%sp)sp++;cur=cur/sp;c.unshift(cur)}}for(const k of [5,10,30,60,300,600,1800,3600])c.push(sec*k);return c}
+const nom=f=>Math.ceil(f-0.001);   // タイムコード上の1秒のフレーム数(59.14→60、23.976→24)
+function tcStr(f,st){const sec=nom(fps),s=Math.floor(f/sec),ff=f-s*sec;return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+(st<sec?':'+String(ff).padStart(2,'0'):'')}
+
+// ---- 吸着(ディテント): 目盛りの近くだけ動きを遅くする。表示位置は常に「指の生の位置raw」から計算 ----
+let DS=0.15;   // 吸着ゾーン内の速度倍率(小さいほど強く止まる)
+// 吸着の対象にする階層: 画面上の間隔が7px以上で、画面幅の1.5倍以下のものだけ(画面にもう出てこない巨大な階層は数えない)
+const levels=()=>chain.filter(s=>s*PX>=7&&s*PX<=(tc.clientWidth||800)*1.5);
+function dwarp(d,Z,W,Zd,s){const a=Math.abs(d);if(a>=W)return d;const e=s*(Z-Zd);const o=a<Zd?0:a<Z?s*(a-Zd):e+(a-Z)*(W-e)/(W-Z);return d<0?-o:o}
+// 目盛りの吸着と、両端・cutsの吸引は別の関数。どちらも単調で連続(dwarpの外側は素通し)
+function tickWarp(p,sp){
+  const k=zoomScale(CFG.tickDetent);
+  const V=levels();V.forEach((s,i)=>{const W=s*PX/2,rk=V.length-1-i;if(W<(s===1?4:7)||!(s===1||rk<2))return;
+    const n=Math.round(p/s)*s,Z=Math.min(9,W*.6),Zd=Math.min(s===1?2:rk===0?3.5:2.5,Z*.5);
+    const soft=s===1?0:Math.max(Math.max(0,Math.min(1,(3-PX)/2)),0.35*Math.max(0,Math.min(1,(10-PX)/2)));   // 縮小で強い、中程度(PX<=8)でも少し弱める。PX>=10では従来どおり
+    let m=(1-sp)*0.15*(s===1?1:rk===0?.6:.8)+sp;m=Math.max(m,m+(0.4-m)*soft);
+    p=n+dwarp((p-n)*PX,Z*k,W*k,Zd*(1-sp)*(1-0.8*soft)*k,m)/PX});
+  return p;
+}
+function edgeWarp(p,sp){
+  const c=CFG.edgeSnap,T=[...new Set([0,...cuts,TN-1])].sort((a,b)=>a-b);
+  let i=0;for(let j=1;j<T.length;j++)if(Math.abs(p-T[j])<Math.abs(p-T[i]))i=j;   // 一番近い対象
+  const t=T[i],gap=Math.min(i>0?t-T[i-1]:Infinity,i<T.length-1?T[i+1]-t:Infinity);
+  const k=Math.min(zoomScale(c),gap*PX/2/c.radius);   // 隣の対象との中間点を越えない(位置が飛ばないように)
+  const d=(p-t)*PX;if(Math.abs(d)>=c.radius*k)return p;
+  return t+dwarp(d,c.plateau*k,c.radius*k,c.dead*k*(1-sp),(1-sp)*c.speed+sp)/PX;
+}
+function warp(r){
+  const sp=Math.max(0,(DS-0.15)/0.85);   // 速いほど1に近づき吸着が弱まる
+  return edgeWarp(tickWarp(r,sp),sp);
+}
+function unwarp(p){const m=28/PX+1+levels().reduce((a,s)=>a+s/2,0);let lo=p-m,hi=p+m;for(let i=0;i<40;i++){const c=(lo+hi)/2;warp(c)<p?lo=c:hi=c}return(lo+hi)/2}
+
+// ---- 位置 ----
+function setPos(p){
+  pos=Math.max(0,Math.min(TN-1,p));raw=pos;
+  const t=Math.round(pos);
+  $('#info').textContent=`${t+1} / ${TN}   ${tcStr(t,1)}   (${(t/fps).toFixed(3)}秒)`;
+  requestDraw();
+}
+function setRaw(r){r=Math.max(0,Math.min(TN-1,r));setPos(warp(r));raw=r}
+
+// ---- 描画 ----
+function fitTL(){const bb=tc.getBoundingClientRect(),rr=devicePixelRatio||1;
+  if(bb.width>0&&(Math.abs(tc.width-bb.width*rr)>1||Math.abs(tc.height-bb.height*rr)>1)){tc.width=Math.round(bb.width*rr);tc.height=Math.round(bb.height*rr)}}
+new ResizeObserver(()=>{refreshCol();requestDraw()}).observe(tc);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{refreshCol();requestDraw()});
+// 再描画は1フレームに最大1回。入力側はrequestDraw()で予約するだけ
+let drawRaf=0,drawnFrame=-1;
+function requestDraw(){if(!drawRaf)drawRaf=requestAnimationFrame(n=>{drawRaf=0;drawnFrame=n;drawTL()})}
+// 慣性・settleのフレーム内から呼ぶ: 予約分を同じフレームで描いて1フレーム遅れを防ぐ
+function flushDraw(n){if(!drawRaf||n===drawnFrame)return;cancelAnimationFrame(drawRaf);drawRaf=0;drawnFrame=n;drawTL()}
+function drawTL(){
+  fitTL();
+  const r=devicePixelRatio||1,w=tc.width,h=tc.height,R=CFG.ruler;
+  tx.clearRect(0,0,w,h);
+  const px=PX*r,half=w/2,a=Math.floor(pos-half/px),b=Math.ceil(pos+half/px);
+  tx.fillStyle=COL.sub;
+  tx.font=`${R.labelSize*r}px sans-serif`;
+  const vis=chain.filter(s=>s*PX>=R.minSpacing),s0=vis[0]||chain[chain.length-1],lab=vis.find(s=>s*PX>=R.labelMinSpacing)||vis[vis.length-1];
+  for(let f=Math.max(0,Math.ceil(a/s0)*s0);f<=Math.min(TN-1,b);f+=s0){
+    const x=half+(f-pos)*px;let lv=0;
+    for(let i=0;i<vis.length;i++)if(f%vis[i]===0)lv=i;
+    const rad=R.dotRadius[Math.min(R.dotRadius.length-1,lv)];   // 上位の階層ほど大きい点
+    tx.beginPath();tx.arc(x,R.dotY*r,rad*r,0,2*Math.PI);tx.fill();
+    if(lab&&f%lab===0)tx.fillText(tcStr(f,lab),x+R.labelOffsetX*r,R.labelY*r);
+  }
+  tx.strokeStyle=COL.ac;tx.lineWidth=2*r;
+  tx.beginPath();tx.moveTo(half,0);tx.lineTo(half,h);tx.stroke();
+}
+
+// ---- ドラッグ: 開始位置からの「合計移動量」で位置を決める + 慣性 ----
+let drag=null,vel=0,raf=0,pinch=null;const FINE=12;const ptr=new Map();   // FINE: ゆっくり操作時の1フレームあたりの最低移動px
+function setZoom(v){PX=Math.max(0.1,Math.min(80,v));$('#zm').value=100*Math.log(PX/0.1)/Math.log(800);drawTL()}
+function startDrag(x,t){DS=0.15;vel=0;const p=unwarp(pos);drag={x0:x,p0:p,p,gain:PX,lx:x,lt:t}}
+function startPinch(){drag=null;vel=0;const [a,b]=[...ptr.values()];pinch={d:Math.hypot(a.x-b.x)||1,px:PX}}
+tc.onpointerdown=e=>{
+  if(e.pointerType==='mouse'&&e.button!==0)return;   // 右・中クリックではドラッグを始めない
+  cancelAnimationFrame(raf);tc.setPointerCapture(e.pointerId);ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptr.size>=2)startPinch();else startDrag(e.clientX,e.timeStamp)};
+tc.onpointermove=e=>{
+  if(!ptr.has(e.pointerId))return;ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pinch){if(ptr.size>=2){const [a,b]=[...ptr.values()];setZoom(pinch.px*Math.hypot(a.x-b.x)/pinch.d)}return}   // 2本指: 再生ヘッド中心にズーム
+  if(!drag)return;
+  const dt=e.timeStamp-drag.lt,dx=e.clientX-drag.lx;
+  // 微調整: 中程度のズームでゆっくり動かすときだけ、指の動きに対する進む量を小さくして狙いやすくする
+  drag.s=(drag.s||0)*0.6+(dt>0?Math.abs(dx)/dt:0)*0.4;
+  const f=Math.max(0,Math.min(1,(drag.s-0.08)/0.3)),g=Math.max(0,Math.min(1,(PX-1.6)/1.5)),   // g: 大きく縮小したとき(PX<=1.6)は微調整を切り、PX=3.1以上で従来どおり
+    pe=PX<FINE?PX+(PX/Math.max(PX/FINE,0.6)-PX)*(1-f)*g:PX;   // ゆっくり操作時も、タイムラインは指の約6割以上の速さで動く(従来はPX=5で約4.5割、PX=3で約2.6割)
+  drag.h=Math.max(Math.abs(dx)/Math.max(dt,1),(drag.h||0)*Math.pow(0.99,dt));DS=Math.min(1,0.15+Math.max(0,drag.h-0.05)*3.2);
+  // 倍率が変わったときだけ起点を取り直す(倍率が一定の間は差分を足し込まない)
+  if(pe!==drag.gain){drag.p0=drag.p;drag.x0=drag.lx;drag.gain=pe}
+  drag.p=drag.p0-(e.clientX-drag.x0)/pe;setRaw(drag.p);
+  if(dt>0)vel=-dx/pe/dt;
+  drag.lx=e.clientX;drag.lt=e.timeStamp;
+};
+// 指が離れた(cancelled=false)か、中断された(cancelled=true: 慣性を付けない)
+function endPointer(e,cancelled){
+  if(!ptr.delete(e.pointerId))return;   // 追跡していないポインタ、処理済みのポインタは無視
+  if(pinch){
+    if(ptr.size>=2)startPinch();   // 指の組が変わるので基準を取り直す
+    else{pinch=null;const r=[...ptr.values()][0];startDrag(r.x,e.timeStamp)}
+    return;
+  }
+  if(!drag)return;
+  if(cancelled||e.timeStamp-drag.lt>80)vel=0;drag=null;
+  if(cancelled){settle();return}
+  let v=vel,l=performance.now();
+  const step=n=>{if(drag)return;if(Math.abs(v)<0.003){settle();return}const dt=Math.max(0,n-l);l=n;DS=Math.min(1,0.15+Math.max(0,Math.abs(v)*PX-0.05)*3.2);setRaw(raw+v*dt);flushDraw(n);v*=Math.pow(0.995,dt);raf=requestAnimationFrame(step)};
+  raf=requestAnimationFrame(step);
+}
+tc.onpointerup=e=>endPointer(e,false);
+tc.onpointercancel=tc.onlostpointercapture=e=>endPointer(e,true);
+// 指を離したとき/慣性が終わったとき: 最寄りのフレームにぴたっと落とす
+function settle(){const from=pos,to=Math.round(pos);if(Math.abs(to-from)<1e-3){setPos(to);return}
+  const t0=performance.now();const go=n=>{if(drag)return;const k=Math.max(0,Math.min(1,(n-t0)/140));setPos(from+(to-from)*(1-Math.pow(1-k,3)));flushDraw(n);if(k<1)raf=requestAnimationFrame(go)};raf=requestAnimationFrame(go)}
+
+$('#bk').onclick=()=>{cancelAnimationFrame(raf);setPos(Math.round(pos)-1)};
+$('#fw').onclick=()=>{cancelAnimationFrame(raf);setPos(Math.round(pos)+1)};
+$('#zm').oninput=e=>{PX=0.1*Math.pow(800,+e.target.value/100);requestDraw()};
+$('#fp').onchange=e=>{fps=+e.target.value;chain=mkChain(nom(fps));setPos(pos)};
+chain=mkChain(nom(fps));refreshCol();fitTL();setPos(0);
+</script>
+</body></html>
