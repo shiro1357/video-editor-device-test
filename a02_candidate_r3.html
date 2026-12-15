@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>タイムライン単体(吸着つきスクラブ)</title>
+<style>
+:root{--bg:#f4f4f6;--fg:#1c1c1e;--sub:#6b6b70;--card:#fff;--ac:#0a84ff;--line:#c4c4ca;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111113;--fg:#f2f2f4;--sub:#9a9aa0;--card:#1c1c1f;--ac:#4da3ff;--line:#48484d}}
+:root[data-theme="dark"]{--bg:#111113;--fg:#f2f2f4;--sub:#9a9aa0;--card:#1c1c1f;--ac:#4da3ff;--line:#48484d}
+*{box-sizing:border-box}
+html,body{background:var(--bg)}
+body{margin:0 auto;color:var(--fg);font:15px/1.5 -apple-system,"Hiragino Sans",sans-serif;max-width:900px;padding:12px}
+.card{background:var(--card);border-radius:12px;padding:10px;margin-bottom:10px}
+canvas{display:block;width:100%}
+#t{height:84px;touch-action:none;background:var(--bg);border-radius:8px;cursor:grab}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+button{background:var(--ac);color:#fff;border:0;border-radius:10px;padding:10px 16px;font-size:15px;touch-action:manipulation}
+select{font-size:15px;padding:6px;border-radius:8px}
+small{color:var(--sub);font-size:12.5px}
+#info{font-variant-numeric:tabular-nums;font-weight:600;margin:0 0 8px}
+</style></head>
+<body>
+<div class="card">
+  <div id="info">–</div>
+  <canvas id="t"></canvas>
+  <div class="row">
+    <button id="bk">◀ 1</button><button id="fw">1 ▶</button>
+    <small>ズーム</small><input id="zm" type="range" min="0" max="100" step="0.5" value="69">
+    <small>fps</small><select id="fp"><option>24</option><option>30</option><option selected>59.14</option><option>60</option></select>
+  </div>
+  <small style="display:block;margin-top:8px">ドラッグで移動(離すと慣性→最寄りフレームに停止)、2本指でズーム。映像は付いていません。</small>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const tc=$('#t'),tx=tc.getContext('2d');
+
+// ==== 実験的な初期値(A-02 候補・ユーザー未承認)。調整はこのブロックだけで行う ====
+// 単位: *Px は CSS ピクセル。PX は「1フレームあたりのCSSピクセル数」(ズーム)。
+const TL_CONFIG=Object.freeze({
+  ruler:Object.freeze({                 // 点の目盛り(タイムライン上部)
+    dotY:9,                             // 点の中心の高さ(上端から)
+    dotRadius:Object.freeze([1.1,1.6,2.2,2.9]),   // 階層0〜3の点の半径(上位ほど大きい)
+    minSpacingPx:7,                     // この間隔未満の階層は点を描かない(従来の目盛りと同じ基準)
+    labelMinSpacingPx:60,               // ラベルを付ける階層の最小間隔(従来と同じ)
+    labelTop:17,                        // ラベル文字の上端
+    labelFontPx:11,                     // ラベルの文字サイズ(従来と同じ)
+    labelGapPx:6,                       // ラベル同士の最小すき間(これより近いラベルは省略)
+    dividerY:36,                        // 区切り線の中心の高さ。ラベル下端(17+11px×約1.2≒30px)から約6px離す
+    dividerWidth:1,                     // 区切り線の太さ(CSS px)。細い線で点・ラベルより目立たせない
+    dividerColor:'sub'                  // 区切り線の色: 'line'=既存の線の色(--line) / 'sub'=補助文字の色(--sub、より濃い)
+  }),
+  tick:Object.freeze({                  // 目盛りへの吸着(ディテント)。端・カットへの吸着とは別に調整
+    strength:1,                         // 1=従来どおり、0=目盛り吸着なし
+    minSpacingPx:7,                     // 吸着対象にする階層の最小間隔(従来どおり)
+    maxSpanViewports:1.5                // 画面幅の何倍までの階層を対象にするか(従来どおり)
+  }),
+  edge:Object.freeze({                  // 両端・カットへの吸着。ズームに応じて範囲と強さを変える
+    radiusHiPx:24,                      // 拡大時の吸着範囲(従来の固定値24px)
+    radiusLoPx:8,                       // 大きく縮小したときの吸着範囲(0にはしない)
+    innerHiPx:10,                       // 拡大時の減速ゾーン(従来10px)。縮小時は範囲に比例して縮む
+    deadHiPx:3,                         // 拡大時の停止ゾーン(従来3px)。同上
+    slopeHi:0.1,                        // 拡大時の減速ゾーン内の速度倍率(従来0.1。小さいほど強い)
+    slopeLo:0.35,                       // 縮小時の速度倍率(大きいほど弱い吸着)
+    zoomLoPx:0.5,                       // PX がこれ以下で「縮小時」の値
+    zoomHiPx:3,                         // PX がこれ以上で「拡大時」の値(=従来と同じ動き)
+    strength:1                          // 1=上記どおり、0=端・カット吸着なし
+  })
+});
+
+// ---- 状態(映像・編集なし: 総フレーム数TNと位置posだけ) ----
+const TN=10640;let fps=59.14,pos=0,raw=0,PX=10,chain=[1],cuts=[];
+let COL={sub:'#888',line:'#ccc',ac:'#0a84ff'};
+function refreshCol(){const c=getComputedStyle(document.documentElement);COL={sub:c.getPropertyValue('--sub'),line:c.getPropertyValue('--line'),ac:c.getPropertyValue('--ac')}}
+const clamp01=v=>Math.max(0,Math.min(1,v)),lerp=(a,b,t)=>a+(b-a)*t;
+
+// ---- 目盛りの階層(入れ子) ----
+function mkChain(sec){let c;if(sec%10===0){c=[1,5,10];const h=sec/2;if(h>10&&h%10===0)c.push(h);if(sec>10)c.push(sec)}
+  else if(sec%2===0){c=[1];if(sec%4===0)c.push(sec/4);c.push(sec/2,sec)}   // 24fpsなど: 1・1/4秒・1/2秒・1秒
+  else{c=[sec];let cur=sec;while(cur>1){let sp=2;while(cur%sp)sp++;cur=cur/sp;c.unshift(cur)}}for(const k of [5,10,30,60,300,600,1800,3600])c.push(sec*k);return c}
+const nom=f=>Math.ceil(f-0.001);   // タイムコード上の1秒のフレーム数(59.14→60、23.976→24)
+function tcStr(f,st){const sec=nom(fps),s=Math.floor(f/sec),ff=f-s*sec;return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+(st<sec?':'+String(ff).padStart(2,'0'):'')}
+
+// ---- 吸着(ディテント): 目盛りの近くだけ動きを遅くする。表示位置は常に「指の生の位置raw」から計算 ----
+// 吸着は見た目の補助。指を離した後の最終位置は settle() で必ず整数フレームに決まる(吸着の強さとは無関係)。
+let DS=0.15;   // 吸着ゾーン内の速度倍率(小さいほど強く止まる)
+// 吸着の対象にする階層: 画面上の間隔が7px以上で、画面幅の1.5倍以下のものだけ(画面にもう出てこない巨大な階層は数えない)
+const levels=()=>chain.filter(s=>s*PX>=TL_CONFIG.tick.minSpacingPx&&s*PX<=(tc.clientWidth||800)*TL_CONFIG.tick.maxSpanViewports);
+function dwarp(d,Z,W,Zd,s){const a=Math.abs(d);if(a>=W)return d;const e=s*(Z-Zd);const o=a<Zd?0:a<Z?s*(a-Zd):e+(a-Z)*(W-e)/(W-Z);return d<0?-o:o}
+// 端・カット吸着のズーム依存パラメーター(PX>=zoomHiPx で従来と同一)
+function edgeParams(){const E=TL_CONFIG.edge,t=clamp01(Math.log(PX/E.zoomLoPx)/Math.log(E.zoomHiPx/E.zoomLoPx)),W=lerp(E.radiusLoPx,E.radiusHiPx,t),k=W/E.radiusHiPx;
+  return {W,Z:E.innerHiPx*k,Zd:E.deadHiPx*k,slope:lerp(E.slopeLo,E.slopeHi,t)}}
+// 目盛りへの吸着(従来の処理。strength=1 で従来と同一)
+function tickDetent(p,sp){
+  const ks=TL_CONFIG.tick.strength;
+  const V=levels();V.forEach((s,i)=>{const W=s*PX/2,rk=V.length-1-i;if(W<(s===1?4:7)||!(s===1||rk<2))return;
+    const n=Math.round(p/s)*s,Z=Math.min(9,W*.6),Zd=Math.min(s===1?2:rk===0?3.5:2.5,Z*.5);
+    const soft=s===1?0:Math.max(Math.max(0,Math.min(1,(3-PX)/2)),0.35*Math.max(0,Math.min(1,(10-PX)/2)));   // 縮小で強い、中程度(PX<=8)でも少し弱める。PX>=10では従来どおり
+    let m=(1-sp)*0.15*(s===1?1:rk===0?.6:.8)+sp;m=Math.max(m,m+(0.4-m)*soft);m=1-(1-m)*ks;
+    p=n+dwarp((p-n)*PX,Z,W,Zd*(1-sp)*(1-0.8*soft)*ks,m)/PX});
+  return p;
+}
+// 両端・カットへの吸着(範囲と強さはズーム依存)
+function edgeAttract(p,sp){
+  const ks=TL_CONFIG.edge.strength,E=edgeParams();
+  for(const t of [0,...cuts,TN-1]){const d=(p-t)*PX;if(Math.abs(d)<E.W){const m=1-(1-((1-sp)*E.slope+sp))*ks;p=t+dwarp(d,E.Z,E.W,E.Zd*(1-sp)*ks,m)/PX;break}}
+  return p;
+}
+function warp(r){
+  const sp=Math.max(0,(DS-0.15)/0.85);   // 速いほど1に近づき吸着が弱まる
+  return edgeAttract(tickDetent(r,sp),sp);
+}
+function unwarp(p){const m=(TL_CONFIG.edge.radiusHiPx+4)/PX+1+levels().reduce((a,s)=>a+s/2,0);let lo=p-m,hi=p+m;for(let i=0;i<40;i++){const c=(lo+hi)/2;warp(c)<p?lo=c:hi=c}return(lo+hi)/2}
+
+// ---- 位置(状態の更新だけ。描画は requestDraw でまとめる) ----
+function setPos(p){pos=Math.max(0,Math.min(TN-1,p));raw=pos;requestDraw()}
+function setRaw(r){r=Math.max(0,Math.min(TN-1,r));setPos(warp(r));raw=r}
+
+// ---- 描画: 1アニメーションフレームにつき最大1回 ----
+let drawRaf=0;
+function requestDraw(){if(!drawRaf)drawRaf=requestAnimationFrame(paint)}
+function flushDraw(){if(drawRaf){cancelAnimationFrame(drawRaf);paint()}}   // アニメーション中は同じフレーム内で描く(1フレーム遅れを防ぐ)
+function fitTL(){const bb=tc.getBoundingClientRect(),rr=devicePixelRatio||1;
+  if(bb.width>0&&(Math.abs(tc.width-bb.width*rr)>1||Math.abs(tc.height-bb.height*rr)>1)){tc.width=Math.round(bb.width*rr);tc.height=Math.round(bb.height*rr)}}
+new ResizeObserver(()=>{fitTL();refreshCol();requestDraw()}).observe(tc);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{refreshCol();requestDraw()});
+function paint(){
+  drawRaf=0;
+  const t=Math.round(pos);
+  $('#info').textContent=`${t+1} / ${TN}   ${tcStr(t,1)}   (${(t/fps).toFixed(3)}秒)`;
+  const R=TL_CONFIG.ruler,r=devicePixelRatio||1,w=tc.width,h=tc.height;
+  tx.clearRect(0,0,w,h);
+  const px=PX*r,half=w/2,a=Math.floor(pos-half/px),b=Math.ceil(pos+half/px);
+  tx.font=`${R.labelFontPx*r}px sans-serif`;tx.textAlign='center';tx.textBaseline='top';
+  const vis=chain.filter(s=>s*PX>=R.minSpacingPx),s0=vis[0]||chain[chain.length-1],lab=vis.find(s=>s*PX>=R.labelMinSpacingPx)||vis[vis.length-1];
+  let lastRight=-Infinity;
+  for(let f=Math.max(0,Math.ceil(a/s0)*s0);f<=Math.min(TN-1,b);f+=s0){
+    const x=half+(f-pos)*px;let lv=0;
+    for(let i=0;i<vis.length;i++)if(f%vis[i]===0)lv=i;
+    const k=Math.min(R.dotRadius.length-1,lv);   // 上位の階層ほど大きな点
+    tx.fillStyle=lv>=1?COL.sub:COL.line;
+    tx.beginPath();tx.arc(x,R.dotY*r,R.dotRadius[k]*r,0,Math.PI*2);tx.fill();
+    if(lab&&f%lab===0){const s=tcStr(f,lab),tw=tx.measureText(s).width;
+      if(x-tw/2>=lastRight+R.labelGapPx*r){tx.fillStyle=COL.sub;tx.fillText(s,x,R.labelTop*r);lastRight=x+tw/2}}   // 重なるラベルは描かない
+  }
+  {const lw=Math.max(1,Math.round(R.dividerWidth*r));   // 区切り線(全幅・横1本)。ピクセル境界にそろえてにじみを防ぐ
+    tx.fillStyle=COL[R.dividerColor]||COL.line;tx.fillRect(0,Math.round(R.dividerY*r-lw/2),w,lw)}
+  tx.strokeStyle=COL.ac;tx.lineWidth=2*r;   // 再生ヘッド(目盛りではない)。区切り線の上に重ねて上から下まで描く
+  tx.beginPath();tx.moveTo(half,0);tx.lineTo(half,h);tx.stroke();
+}
+
+// ---- ドラッグ: 開始位置からの「合計移動量」で位置を決める + 慣性 ----
+let drag=null,vel=0,raf=0,pinch=null;const FINE=12;const ptr=new Map();   // FINE: ゆっくり操作時の1フレームあたりの最低移動px
+function setZoom(v){PX=Math.max(0.1,Math.min(80,v));$('#zm').value=100*Math.log(PX/0.1)/Math.log(800);requestDraw()}
+const dist2=()=>{const [a,b]=[...ptr.values()];return Math.hypot(a.x-b.x,a.y-b.y)||1};
+tc.onpointerdown=e=>{cancelAnimationFrame(raf);raf=0;try{tc.setPointerCapture(e.pointerId)}catch(_){}ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptr.size>=2){drag=null;vel=0;pinch={d:dist2(),px:PX}}
+  else{DS=0.15;drag={x:e.clientX,p:unwarp(pos),lx:e.clientX,lt:e.timeStamp};vel=0}};
+tc.onpointermove=e=>{
+  if(!ptr.has(e.pointerId))return;ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pinch){if(ptr.size>=2)setZoom(pinch.px*dist2()/pinch.d);return}   // 2本指: 再生ヘッド中心にズーム
+  if(!drag)return;
+  const dt=e.timeStamp-drag.lt,dx=e.clientX-drag.lx;
+  // 微調整: 中程度のズームでゆっくり動かすときだけ、指の動きに対する進む量を小さくして狙いやすくする
+  drag.s=(drag.s||0)*0.6+(dt>0?Math.abs(dx)/dt:0)*0.4;
+  const f=Math.max(0,Math.min(1,(drag.s-0.08)/0.3)),g=Math.max(0,Math.min(1,(PX-1.6)/1.5)),   // g: 大きく縮小したとき(PX<=1.6)は微調整を切り、PX=3.1以上で従来どおり
+    pe=PX<FINE?PX+(PX/Math.max(PX/FINE,0.6)-PX)*(1-f)*g:PX;   // ゆっくり操作時も、タイムラインは指の約6割以上の速さで動く(従来はPX=5で約4.5割、PX=3で約2.6割)
+  drag.h=Math.max(Math.abs(dx)/Math.max(dt,1),(drag.h||0)*Math.pow(0.99,dt));DS=Math.min(1,0.15+Math.max(0,drag.h-0.05)*3.2);
+  drag.p-=dx/pe;setRaw(drag.p);
+  if(dt>0)vel=-dx/pe/dt;
+  drag.lx=e.clientX;drag.lt=e.timeStamp;
+};
+// 指を離した/キャンセルされた。cancelled=true のとき慣性は付けない(最寄りフレームへの停止だけ行う)
+function endPointer(e,cancelled){
+  if(!ptr.has(e.pointerId))return;   // 既に処理済み・未登録のポインターは無視(二重処理を防ぐ)
+  ptr.delete(e.pointerId);
+  if(pinch){
+    if(ptr.size>=2){pinch={d:dist2(),px:PX};return}   // 3本以上→2本: 残った2本で基準を取り直す(ズームが跳ねないように)
+    pinch=null;vel=0;
+    const r=[...ptr.values()][0];
+    if(r){DS=0.15;drag={x:r.x,p:unwarp(pos),lx:r.x,lt:e.timeStamp}}   // 2本→1本: 残った指でそのままドラッグ
+    else settle();   // 全部離れた: 位置を整数フレームに確定
+    return}
+  if(!drag)return;if(cancelled||e.timeStamp-drag.lt>80)vel=0;drag=null;
+  let v=vel,l=performance.now();vel=0;
+  const step=n=>{if(drag||pinch)return;if(Math.abs(v)<0.003){settle();return}const dt=n-l;l=n;DS=Math.min(1,0.15+Math.max(0,Math.abs(v)*PX-0.05)*3.2);setRaw(raw+v*dt);v*=Math.pow(0.995,dt);raf=requestAnimationFrame(step);flushDraw()};
+  raf=requestAnimationFrame(step);
+}
+tc.onpointerup=e=>endPointer(e,false);
+tc.onpointercancel=e=>endPointer(e,true);
+tc.onlostpointercapture=e=>endPointer(e,true);   // pointerup/cancel を受けずにキャプチャを失った場合だけ効く(通常は処理済みで無視される)
+// 指を離したとき/慣性が終わったとき: 最寄りのフレームにぴたっと落とす
+function settle(){cancelAnimationFrame(raf);raf=0;const from=pos,to=Math.round(pos);if(Math.abs(to-from)<1e-3){setPos(to);return}
+  const t0=performance.now();const go=n=>{if(drag||pinch)return;const k=Math.max(0,Math.min(1,(n-t0)/140));setPos(from+(to-from)*(1-Math.pow(1-k,3)));if(k<1)raf=requestAnimationFrame(go);else raf=0;flushDraw()};raf=requestAnimationFrame(go)}
+
+$('#bk').onclick=()=>{cancelAnimationFrame(raf);raf=0;setPos(Math.round(pos)-1)};
+$('#fw').onclick=()=>{cancelAnimationFrame(raf);raf=0;setPos(Math.round(pos)+1)};
+$('#zm').oninput=e=>{PX=0.1*Math.pow(800,+e.target.value/100);requestDraw()};
+$('#fp').onchange=e=>{fps=+e.target.value;chain=mkChain(nom(fps));setPos(pos)};
+chain=mkChain(nom(fps));refreshCol();fitTL();setPos(0);flushDraw();
+</script>
+</body></html>
