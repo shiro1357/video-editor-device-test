@@ -1,0 +1,1031 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; media-src 'none'; connect-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Media Index 確認ページ（A-02-S0）</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--bd:#8888;--ok:#0a7a2f;--ng:#b3261e;--wa:#a35b00;--mu:#6668}
+@media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--ok:#5bd07f;--ng:#ff8a80;--wa:#ffb74d}}
+body{margin:0;padding:12px;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif}
+h1{font-size:20px;margin:4px 0 8px}h2{font-size:17px;margin:18px 0 6px;border-bottom:1px solid var(--bd)}
+button,.filebtn{font:inherit;font-size:16px;min-height:48px;min-width:48px;padding:10px 16px;margin:4px 6px 4px 0;border-radius:10px;border:1px solid var(--bd);background:#4a90e222;color:inherit;cursor:pointer;display:inline-flex;align-items:center;touch-action:manipulation}
+button:disabled{opacity:.45;cursor:not-allowed}
+.filebtn input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.dev label{display:inline-flex;align-items:center;min-height:48px;padding:0 14px;margin:4px 6px 4px 0;border:1px solid var(--bd);border-radius:10px;cursor:pointer}
+.dev input{width:22px;height:22px;margin-right:8px}
+table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0}th,td{border:1px solid var(--bd);padding:4px 6px;vertical-align:top;text-align:left}
+th{background:#8881}td.num{text-align:right;font-variant-numeric:tabular-nums}
+.ok{color:var(--ok);font-weight:bold}.ng{color:var(--ng);font-weight:bold}.wa{color:var(--wa);font-weight:bold}.mu{opacity:.75}
+#summary{border:2px solid var(--bd);border-radius:12px;padding:10px 14px;margin:10px 0}#summary li{margin:3px 0}
+#status{min-height:1.6em;font-weight:bold}.scroll{max-height:60vh;overflow:auto;border:1px solid var(--bd)}
+pre{white-space:pre-wrap;word-break:break-all;font-size:12px;border:1px solid var(--bd);padding:8px;border-radius:8px;max-height:40vh;overflow:auto}
+small{opacity:.8}details{margin:8px 0}summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weight:bold}
+</style>
+</head>
+<body>
+<h1>Media Index 確認ページ <small>A-02-S0 / 調査用</small></h1>
+<p><small>動画ファイルの<strong>構造だけ</strong>を端末の中で読み取り、MP4Box.js 2.6.0 と Mediabunny 1.64.0 の結果を比べます。動画の再生・デコードはしません。ファイルは端末の外へ送信しません（このページは外部へ接続できない設定です）。ライブラリの採用はこのページでは決めません。</small></p>
+
+<h2>1. 端末を選ぶ</h2>
+<div class="dev" id="dev">
+<label><input type="radio" name="dev" value="Windows PC">Windows PC</label>
+<label><input type="radio" name="dev" value="iPad 第10世代">iPad 第10世代</label>
+<label><input type="radio" name="dev" value="iPad A16">iPad A16</label>
+</div>
+
+<h2>2. 動画を選ぶ（1ファイル・200MB以下・H.264 の MP4）</h2>
+<label class="filebtn" id="fileLabel">動画ファイルを選ぶ<input type="file" id="file"></label>
+<button id="release" type="button">読み込んだデータを解放</button>
+<div id="status">ライブラリを準備しています…</div>
+
+<h2>3. 結果</h2>
+<div id="summary"><small>まだ結果はありません。</small></div>
+<button id="saveJson" type="button" disabled>JSONを保存</button>
+<button id="copyJson" type="button" disabled>JSONをコピー</button>
+<span id="copyMsg"></span>
+<div id="details"></div>
+
+<!-- 計算の本体（DOM を使わない部分）。Node のテストがこの script 要素を取り出して実行する。 -->
+<script id="mip-core">
+'use strict';
+(function (G) {
+const TOOL = { name: 'media_index_probe', version: '0.1.0', schema: 'media-index-probe/1' };
+const LIB_VERSIONS = { mp4box: '2.6.0', mediabunny: '1.64.0' };
+const SIZE_LIMIT_BYTES = 200000000; // 200MB（10進）
+const MP4BOX_CHUNK = 1 << 20;
+const REFERENCE = {
+  sizeBytes: 7590582, width: 1920, height: 1080, codec: 'avc1.4d4028', frames: 382,
+  keyframes: 2, maxKeyIntervalFrames: 300, reorder: true, firstTimeUs: 0, lastFrameTimeSec: 12.713,
+  lastFrameToleranceSec: 0.0005,
+  source: 'Step B の記録（docs/testing/step-b）'
+};
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+
+// ---------- 整数・有理数 ----------
+function floorDiv(a, b) { // b > 0
+  let q = a / b;
+  if (a % b !== 0n && (a < 0n) !== (b < 0n)) q -= 1n;
+  return q;
+}
+function ceilDiv(a, b) { return -floorDiv(-a, b); }
+/** n/d を最近接・同点は偶数へ丸める（d > 0）。丸めは1回だけ。 */
+function roundHalfEven(n, d) {
+  if (d <= 0n) throw new Error('roundHalfEven: denominator must be positive');
+  const q = floorDiv(n, d);
+  const r = n - q * d; // 0 <= r < d
+  const twice = 2n * r;
+  if (twice > d) return q + 1n;
+  if (twice < d) return q;
+  return (q % 2n === 0n) ? q : q + 1n;
+}
+function isSafeBig(v) { return v <= MAX_SAFE && v >= -MAX_SAFE; }
+function bigToSafeNumber(v, where, errors) {
+  if (!isSafeBig(v)) { errors.push({ code: 'UNSAFE_INTEGER', where, value: v.toString(), message: where + ' の値 ' + v.toString() + ' は JavaScript の Number で正確に表せない（丸めずに停止）' }); return null; }
+  return Number(v);
+}
+function hex(u8) { let s = ''; for (let i = 0; i < u8.length; i++) s += (u8[i] < 16 ? '0' : '') + u8[i].toString(16); return s; }
+function fourcc(dv, o) { return String.fromCharCode(dv.getUint8(o), dv.getUint8(o + 1), dv.getUint8(o + 2), dv.getUint8(o + 3)); }
+
+// ---------- D: 直接読み取り（mvhd・mdhd・elst を BigInt で。tkhd の track_id と hdlr の種類は対応づけのためだけに読む） ----------
+const CONTAINERS = new Set(['moov', 'trak', 'mdia', 'edts']);
+function readBoxes(dv, start, end, errors, path) {
+  const out = [];
+  let o = start;
+  while (o + 8 <= end) {
+    let size = BigInt(dv.getUint32(o));
+    const type = fourcc(dv, o + 4);
+    let hdr = 8;
+    if (size === 1n) {
+      if (o + 16 > end) { errors.push({ code: 'TRUNCATED', where: path + '/' + type, message: '64ビットのボックスサイズが途中で切れている' }); break; }
+      size = dv.getBigUint64(o + 8); hdr = 16;
+    } else if (size === 0n) {
+      size = BigInt(end - o);
+    }
+    if (size < BigInt(hdr) || BigInt(o) + size > BigInt(end)) {
+      errors.push({ code: 'BAD_BOX_SIZE', where: path + '/' + type, value: size.toString(), message: 'ボックスサイズが範囲外（' + size.toString() + '）' });
+      break;
+    }
+    const n = Number(size);
+    out.push({ type, offset: o, size: n, headerSize: hdr, bodyStart: o + hdr, end: o + n });
+    o += n;
+  }
+  return out;
+}
+function readDirect(buffer) {
+  const dv = new DataView(buffer);
+  const errors = [];
+  const res = { ok: false, topLevel: [], ftyp: null, hasMoov: false, hasMoof: false, mvhd: null, tracks: [], errors };
+  const top = readBoxes(dv, 0, dv.byteLength, errors, '');
+  res.topLevel = top.map(b => ({ type: b.type, size: String(b.size) }));
+  for (const b of top) {
+    if (b.type === 'ftyp' && !res.ftyp && b.size >= 16) {
+      const brands = [];
+      for (let p = b.bodyStart + 8; p + 4 <= b.end; p += 4) brands.push(fourcc(dv, p));
+      res.ftyp = { majorBrand: fourcc(dv, b.bodyStart), minorVersion: String(dv.getUint32(b.bodyStart + 4)), compatibleBrands: brands };
+    }
+    if (b.type === 'moof') res.hasMoof = true;
+    if (b.type === 'moov' && !res.hasMoov) {
+      res.hasMoov = true;
+      for (const c of readBoxes(dv, b.bodyStart, b.end, errors, '/moov')) {
+        if (c.type === 'mvhd') res.mvhd = readMvhdLike(dv, c, errors, '/moov/mvhd');
+        if (c.type === 'mvex') res.hasMvex = true;
+        if (c.type === 'trak') res.tracks.push(readTrak(dv, c, errors));
+      }
+    }
+  }
+  res.ok = !!res.ftyp && res.hasMoov && errors.length === 0;
+  return res;
+}
+function readMvhdLike(dv, b, errors, where) {
+  const v = dv.getUint8(b.bodyStart);
+  const p = b.bodyStart + 4;
+  let timescale, duration;
+  if (v === 1) { timescale = BigInt(dv.getUint32(p + 16)); duration = dv.getBigUint64(p + 20); }
+  else { timescale = BigInt(dv.getUint32(p + 8)); duration = BigInt(dv.getUint32(p + 12)); }
+  const r = { version: v, timescale: timescale.toString(), duration: duration.toString() };
+  if (!isSafeBig(duration)) errors.push({ code: 'UNSAFE_INTEGER', where: where + '.duration', value: duration.toString(), message: where + '.duration = ' + duration.toString() + ' は Number の安全な整数の範囲外（丸めずに停止）' });
+  if (timescale === 0n) errors.push({ code: 'ZERO_TIMESCALE', where: where + '.timescale', message: 'timescale が 0' });
+  return r;
+}
+function readTrak(dv, t, errors) {
+  const tr = { trackId: null, handler: null, mdhd: null, elst: null };
+  const walk = (box, path) => {
+    for (const c of readBoxes(dv, box.bodyStart, box.end, errors, path)) {
+      const cp = path + '/' + c.type;
+      if (c.type === 'tkhd') { const v = dv.getUint8(c.bodyStart); tr.trackId = dv.getUint32(c.bodyStart + 4 + (v === 1 ? 16 : 8)); }
+      else if (c.type === 'mdhd') tr.mdhd = readMvhdLike(dv, c, errors, cp);
+      else if (c.type === 'hdlr') tr.handler = fourcc(dv, c.bodyStart + 8);
+      else if (c.type === 'elst') tr.elst = readElst(dv, c, errors, cp);
+      else if (CONTAINERS.has(c.type)) walk(c, cp);
+    }
+  };
+  walk(t, '/moov/trak');
+  return tr;
+}
+function readElst(dv, b, errors, where) {
+  const v = dv.getUint8(b.bodyStart);
+  const count = dv.getUint32(b.bodyStart + 4);
+  const entries = [];
+  let p = b.bodyStart + 8;
+  const entrySize = v === 1 ? 20 : 12;
+  if (p + count * entrySize > b.end) { errors.push({ code: 'TRUNCATED', where, message: 'elst の項目数がボックスの大きさに収まらない' }); return { version: v, entryCount: count, entries }; }
+  for (let i = 0; i < count; i++) {
+    let segDur, mediaTime;
+    if (v === 1) { segDur = dv.getBigUint64(p); mediaTime = dv.getBigInt64(p + 8); p += 16; }
+    else { segDur = BigInt(dv.getUint32(p)); mediaTime = BigInt(dv.getInt32(p + 4)); p += 8; }
+    const rateInt = dv.getInt16(p), rateFrac = dv.getInt16(p + 2); p += 4;
+    if (!isSafeBig(segDur)) errors.push({ code: 'UNSAFE_INTEGER', where: where + '[' + i + '].segment_duration', value: segDur.toString(), message: 'elst[' + i + '].segment_duration = ' + segDur.toString() + ' は安全な整数の範囲外（丸めずに停止）' });
+    if (!isSafeBig(mediaTime)) errors.push({ code: 'UNSAFE_INTEGER', where: where + '[' + i + '].media_time', value: mediaTime.toString(), message: 'elst[' + i + '].media_time = ' + mediaTime.toString() + ' は安全な整数の範囲外（丸めずに停止）' });
+    entries.push({ segmentDuration: segDur.toString(), mediaTime: mediaTime.toString(), mediaRateInteger: rateInt, mediaRateFraction: rateFrac });
+  }
+  return { version: v, entryCount: count, entries };
+}
+
+// ---------- B: MP4Box.js 2.6.0 ----------
+// 使う API（実物で確認）: createFile(), MP4BoxBuffer.fromArrayBuffer(buf, fileStart), ISOFile#appendBuffer/flush/getInfo/
+// getTrackById/getTrackSamplesInfo, onReady/onError, Log.warn。ボックスは trak.mdia.mdhd / trak.edts.elst / stbl.stts 等のプロパティ。
+async function runMp4Box(M, buffer, opts) {
+  opts = opts || {};
+  const t0 = now();
+  const out = { ok: false, version: LIB_VERSIONS.mp4box, warnings: [], errors: [], videoTrackCount: 0 };
+  const origWarn = M.Log && M.Log.warn;
+  if (M.Log) M.Log.warn = function (mod, msg) { if (out.warnings.length < 200) out.warnings.push(String(mod) + ': ' + String(msg)); };
+  let file = M.createFile();
+  try {
+    let info = null;
+    file.onError = (mod, msg) => out.errors.push({ code: 'MP4BOX_ERROR', message: String(mod) + ': ' + String(msg) });
+    file.onReady = i => { info = i; };
+    const size = buffer.byteLength, chunk = opts.chunkSize || MP4BOX_CHUNK;
+    let off = 0, guard = 0;
+    while (off < size && !info) {
+      if (opts.token && opts.token.cancelled) throw new Error('中止しました');
+      const end = Math.min(off + chunk, size);
+      const ab = M.MP4BoxBuffer.fromArrayBuffer(buffer.slice(off, end), off);
+      const next = file.appendBuffer(ab, end === size);
+      off = (typeof next === 'number' && next > off) ? next : end;
+      if (++guard > 1e6) throw new Error('MP4Box の読み込みが進まない');
+    }
+    file.flush();
+    if (!info) { out.errors.push({ code: 'NO_MOOV', message: 'MP4Box.js が moov を読めなかった（onReady が呼ばれない）' }); return out; }
+    out.brands = Array.isArray(info.brands) ? info.brands.slice() : null;
+    out.isFragmented = !!info.isFragmented;
+    out.movie = file.moov && file.moov.mvhd ? { timescale: file.moov.mvhd.timescale, duration: file.moov.mvhd.duration, version: file.moov.mvhd.version } : null;
+    const vts = info.videoTracks || [];
+    out.videoTrackCount = vts.length;
+    out.trackCount = (info.tracks || []).length;
+    if (!vts.length) { out.errors.push({ code: 'NO_VIDEO_TRACK', message: '映像トラックがない' }); return out; }
+    const vt = vts[0];
+    const trak = file.getTrackById(vt.id);
+    const stbl = trak.mdia.minf.stbl;
+    const entry = stbl.stsd && stbl.stsd.entries ? stbl.stsd.entries[0] : null;
+    const tr = {
+      id: vt.id, trackIndex: (info.tracks || []).indexOf(vt), codec: vt.codec, type: vt.type,
+      width: vt.video ? vt.video.width : null, height: vt.video ? vt.video.height : null,
+      timescale: vt.timescale, mdhd: { version: trak.mdia.mdhd.version, timescale: trak.mdia.mdhd.timescale, duration: trak.mdia.mdhd.duration },
+      sampleEntryType: entry ? entry.type : null, sampleDescriptionCount: stbl.stsd && stbl.stsd.entries ? stbl.stsd.entries.length : 0,
+      elst: null, colr: [], avcC: null, stts: null, ctts: null, stssPresent: !!stbl.stss, nbSamples: vt.nb_samples
+    };
+    if (trak.edts && trak.edts.elst) {
+      tr.elst = { version: trak.edts.elst.version, entries: (trak.edts.elst.entries || []).map(e => ({ segment_duration: e.segment_duration, media_time: e.media_time, media_rate_integer: e.media_rate_integer, media_rate_fraction: e.media_rate_fraction })) };
+    }
+    if (entry && Array.isArray(entry.boxes)) {
+      for (const b of entry.boxes) {
+        if (b.type !== 'colr') continue;
+        const c = { colour_type: b.colour_type };
+        if (b.colour_type === 'nclx') { c.colour_primaries = b.colour_primaries; c.transfer_characteristics = b.transfer_characteristics; c.matrix_coefficients = b.matrix_coefficients; c.full_range_flag = b.full_range_flag; }
+        else if (b.ICC_profile) { c.iccProfilePresent = true; }
+        else if (b.colour_type === 'nclc') { c.note = 'MP4Box.js 2.6.0 は nclc（QuickTime 形式）の値を読まない'; }
+        tr.colr.push(c);
+      }
+    }
+    if (entry && entry.avcC) {
+      const a = entry.avcC;
+      tr.avcC = {
+        configurationVersion: a.configurationVersion, AVCProfileIndication: a.AVCProfileIndication, profile_compatibility: a.profile_compatibility,
+        AVCLevelIndication: a.AVCLevelIndication, lengthSizeMinusOne: a.lengthSizeMinusOne,
+        SPS: (a.SPS || []).map(s => hex(s.data)), ppsCount: (a.PPS || []).length
+      };
+    }
+    if (stbl.stts) tr.stts = { sample_counts: Array.from(stbl.stts.sample_counts), sample_deltas: Array.from(stbl.stts.sample_deltas) };
+    if (stbl.ctts) tr.ctts = { version: stbl.ctts.version, entryCount: stbl.ctts.sample_counts.length };
+    const samples = file.getTrackSamplesInfo(vt.id) || [];
+    tr.samples = samples.map(s => ({ number: s.number, dts: s.dts, cts: s.cts, duration: s.duration, is_sync: !!s.is_sync, size: s.size, timescale: s.timescale }));
+    out.track = tr;
+    out.ok = true;
+    return out;
+  } catch (e) {
+    out.errors.push({ code: 'MP4BOX_EXCEPTION', message: errMsg(e) });
+    return out;
+  } finally {
+    if (M.Log) M.Log.warn = origWarn;
+    try { if (file && typeof file.flush === 'function') file.flush(); } catch (e) { /* 解放のみ */ }
+    file = null;
+    out.elapsedMs = Math.round(now() - t0);
+  }
+}
+
+// ---------- C: Mediabunny 1.64.0 ----------
+// 使う API（tools/vendor/mediabunny.min.mjs で確認）: Input({source, formats}), BufferSource, ALL_FORMATS, Input#getFormat/getVideoTracks/dispose,
+// InputTrack#id/getCodec/getCodecParameterString/getCodedWidth/getCodedHeight/getTimeResolution/getColorSpace/computeDuration,
+// EncodedPacketSink#getFirstPacket/getNextPacket（{metadataOnly:true}）, EncodedPacket#timestamp/duration/type/sequenceNumber。
+const ACTIVE_INPUTS = new Set();
+function releaseActive() {
+  let n = 0;
+  for (const i of ACTIVE_INPUTS) { try { i.dispose(); n++; } catch (e) { /* 二重解放は無視 */ } }
+  ACTIVE_INPUTS.clear();
+  return n;
+}
+async function runMediabunny(MB, buffer, wantTrackId, opts) {
+  opts = opts || {};
+  const t0 = now();
+  const out = { ok: false, version: LIB_VERSIONS.mediabunny, errors: [], disposed: false };
+  let input = null;
+  try {
+    input = new MB.Input({ source: new MB.BufferSource(buffer), formats: MB.ALL_FORMATS });
+    ACTIVE_INPUTS.add(input);
+    const fmt = await input.getFormat();
+    out.formatName = fmt && fmt.name;
+    const vts = await input.getVideoTracks();
+    out.videoTrackCount = vts.length;
+    if (!vts.length) { out.errors.push({ code: 'NO_VIDEO_TRACK', message: 'Mediabunny: 映像トラックがない' }); return out; }
+    let track = vts.find(t => t.id === wantTrackId) || vts[0];
+    out.trackId = track.id;
+    out.codec = await track.getCodec();
+    out.codecString = await safeAwait(() => track.getCodecParameterString(), out.errors, 'getCodecParameterString');
+    out.codedWidth = await safeAwait(() => track.getCodedWidth(), out.errors, 'getCodedWidth');
+    out.codedHeight = await safeAwait(() => track.getCodedHeight(), out.errors, 'getCodedHeight');
+    out.timeResolution = await safeAwait(() => track.getTimeResolution(), out.errors, 'getTimeResolution');
+    const cs = await safeAwait(() => track.getColorSpace(), out.errors, 'getColorSpace');
+    out.colorSpace = cs ? { primaries: cs.primaries ?? null, transfer: cs.transfer ?? null, matrix: cs.matrix ?? null, fullRange: cs.fullRange ?? null } : null;
+    out.computedDurationSec = await safeAwait(() => track.computeDuration(), out.errors, 'computeDuration');
+    const sink = new MB.EncodedPacketSink(track);
+    const packets = [];
+    let p = await sink.getFirstPacket({ metadataOnly: true });
+    while (p) {
+      if (opts.token && opts.token.cancelled) throw new Error('中止しました');
+      packets.push({ timestamp: p.timestamp, duration: p.duration, type: p.type, sequenceNumber: p.sequenceNumber });
+      p = await sink.getNextPacket(p, { metadataOnly: true });
+    }
+    out.packets = packets;
+    out.ok = true;
+    return out;
+  } catch (e) {
+    out.errors.push({ code: 'MEDIABUNNY_EXCEPTION', message: errMsg(e) });
+    return out;
+  } finally {
+    if (input) { try { input.dispose(); out.disposed = true; } catch (e) { out.errors.push({ code: 'DISPOSE_FAILED', message: errMsg(e) }); } ACTIVE_INPUTS.delete(input); }
+    input = null;
+    out.elapsedMs = Math.round(now() - t0);
+  }
+}
+async function safeAwait(f, errors, name) { try { return await f(); } catch (e) { errors.push({ code: 'API_ERROR', where: name, message: errMsg(e) }); return null; } }
+
+// ---------- E: SPS（H.264 7.3.2.1.1 / Annex E VUI） ----------
+const HIGH_PROFILES = new Set([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135]);
+const PROFILE_NAMES = { 66: 'Baseline', 77: 'Main', 88: 'Extended', 100: 'High', 110: 'High 10', 122: 'High 4:2:2', 244: 'High 4:4:4 Predictive', 44: 'CAVLC 4:4:4 Intra' };
+function unescapeRbsp(u8) {
+  const out = []; let zeros = 0;
+  for (let i = 0; i < u8.length; i++) {
+    const b = u8[i];
+    if (zeros >= 2 && b === 3) { zeros = 0; continue; }
+    out.push(b); zeros = b === 0 ? zeros + 1 : 0;
+  }
+  return Uint8Array.from(out);
+}
+function BitReader(u8) { this.u8 = u8; this.pos = 0; }
+BitReader.prototype.u = function (n) {
+  let v = 0;
+  for (let i = 0; i < n; i++) {
+    const byte = this.pos >> 3;
+    if (byte >= this.u8.length) throw new Error('SPS が途中で終わっている（ビット位置 ' + this.pos + '）');
+    v = v * 2 + ((this.u8[byte] >> (7 - (this.pos & 7))) & 1); this.pos++;
+  }
+  return v;
+};
+BitReader.prototype.ue = function () { let z = 0; while (this.u(1) === 0) { if (++z > 31) throw new Error('Exp-Golomb 値が長すぎる'); } return z === 0 ? 0 : (2 ** z - 1 + this.u(z)); };
+BitReader.prototype.se = function () { const k = this.ue(); return (k & 1) ? (k + 1) / 2 : -(k / 2); };
+function parseSps(hexStr) {
+  const r = { ok: false, parsedUntil: 'start', error: null };
+  try {
+    const raw = new Uint8Array(hexStr.match(/../g).map(h => parseInt(h, 16)));
+    const nalType = raw[0] & 31;
+    r.nalUnitType = nalType;
+    if (nalType !== 7) throw new Error('SPS の NAL 種別ではない（' + nalType + '）');
+    const br = new BitReader(unescapeRbsp(raw.subarray(1)));
+    r.profile_idc = br.u(8); r.constraint_flags = br.u(8); r.level_idc = br.u(8);
+    r.profileName = PROFILE_NAMES[r.profile_idc] || ('profile_idc ' + r.profile_idc);
+    r.seq_parameter_set_id = br.ue();
+    r.chroma_format_idc_present = HIGH_PROFILES.has(r.profile_idc);
+    r.chroma_format_idc = 1; r.separate_colour_plane_flag = 0;
+    if (r.chroma_format_idc_present) {
+      r.chroma_format_idc = br.ue();
+      if (r.chroma_format_idc === 3) r.separate_colour_plane_flag = br.u(1);
+      r.bit_depth_luma_minus8 = br.ue(); r.bit_depth_chroma_minus8 = br.ue();
+      r.qpprime_y_zero_transform_bypass_flag = br.u(1);
+      r.seq_scaling_matrix_present_flag = br.u(1);
+      if (r.seq_scaling_matrix_present_flag) {
+        const n = r.chroma_format_idc !== 3 ? 8 : 12;
+        for (let i = 0; i < n; i++) if (br.u(1)) { const size = i < 6 ? 16 : 64; let last = 8, next = 8; for (let j = 0; j < size; j++) { if (next !== 0) { next = (last + br.se() + 256) % 256; } last = next === 0 ? last : next; } }
+      }
+    }
+    r.parsedUntil = 'bit_depth';
+    r.log2_max_frame_num_minus4 = br.ue();
+    r.pic_order_cnt_type = br.ue();
+    if (r.pic_order_cnt_type === 0) r.log2_max_pic_order_cnt_lsb_minus4 = br.ue();
+    else if (r.pic_order_cnt_type === 1) { br.u(1); br.se(); br.se(); const n = br.ue(); for (let i = 0; i < n; i++) br.se(); }
+    r.max_num_ref_frames = br.ue(); r.gaps_in_frame_num_value_allowed_flag = br.u(1);
+    r.pic_width_in_mbs_minus1 = br.ue(); r.pic_height_in_map_units_minus1 = br.ue();
+    r.frame_mbs_only_flag = br.u(1);
+    if (!r.frame_mbs_only_flag) r.mb_adaptive_frame_field_flag = br.u(1);
+    r.direct_8x8_inference_flag = br.u(1);
+    r.frame_cropping_flag = br.u(1);
+    let cl = 0, cr = 0, ct = 0, cb = 0;
+    if (r.frame_cropping_flag) { cl = br.ue(); cr = br.ue(); ct = br.ue(); cb = br.ue(); r.crop = { left: cl, right: cr, top: ct, bottom: cb }; }
+    const chromaArrayType = r.separate_colour_plane_flag ? 0 : r.chroma_format_idc;
+    const subW = (chromaArrayType === 1 || chromaArrayType === 2) ? 2 : 1, subH = chromaArrayType === 1 ? 2 : 1;
+    const cropX = chromaArrayType === 0 ? 1 : subW, cropY = (chromaArrayType === 0 ? 1 : subH) * (2 - r.frame_mbs_only_flag);
+    r.width = (r.pic_width_in_mbs_minus1 + 1) * 16 - cropX * (cl + cr);
+    r.height = (2 - r.frame_mbs_only_flag) * (r.pic_height_in_map_units_minus1 + 1) * 16 - cropY * (ct + cb);
+    r.parsedUntil = 'frame_cropping';
+    r.vui_parameters_present_flag = br.u(1);
+    if (r.vui_parameters_present_flag) {
+      const v = r.vui = {};
+      v.aspect_ratio_info_present_flag = br.u(1);
+      if (v.aspect_ratio_info_present_flag) { v.aspect_ratio_idc = br.u(8); if (v.aspect_ratio_idc === 255) { v.sar_width = br.u(16); v.sar_height = br.u(16); } }
+      v.overscan_info_present_flag = br.u(1); if (v.overscan_info_present_flag) v.overscan_appropriate_flag = br.u(1);
+      v.video_signal_type_present_flag = br.u(1);
+      if (v.video_signal_type_present_flag) {
+        v.video_format = br.u(3); v.video_full_range_flag = br.u(1); v.colour_description_present_flag = br.u(1);
+        if (v.colour_description_present_flag) { v.colour_primaries = br.u(8); v.transfer_characteristics = br.u(8); v.matrix_coefficients = br.u(8); }
+      }
+      r.parsedUntil = 'vui_colour';
+      v.chroma_loc_info_present_flag = br.u(1); if (v.chroma_loc_info_present_flag) { br.ue(); br.ue(); }
+      v.timing_info_present_flag = br.u(1);
+      if (v.timing_info_present_flag) { v.num_units_in_tick = br.u(32); v.time_scale = br.u(32); v.fixed_frame_rate_flag = br.u(1); }
+      const hrd = () => { const n = br.ue(); br.u(4); br.u(4); for (let i = 0; i <= n; i++) { br.ue(); br.ue(); br.u(1); } br.u(5); br.u(5); br.u(5); br.u(5); };
+      v.nal_hrd_parameters_present_flag = br.u(1); if (v.nal_hrd_parameters_present_flag) hrd();
+      v.vcl_hrd_parameters_present_flag = br.u(1); if (v.vcl_hrd_parameters_present_flag) hrd();
+      if (v.nal_hrd_parameters_present_flag || v.vcl_hrd_parameters_present_flag) v.low_delay_hrd_flag = br.u(1);
+      v.pic_struct_present_flag = br.u(1);
+      v.bitstream_restriction_flag = br.u(1);
+      if (v.bitstream_restriction_flag) { br.u(1); br.ue(); br.ue(); br.ue(); br.ue(); v.max_num_reorder_frames = br.ue(); v.max_dec_frame_buffering = br.ue(); }
+      r.parsedUntil = 'vui_end';
+    } else r.parsedUntil = 'no_vui';
+    r.ok = true;
+  } catch (e) { r.error = errMsg(e); }
+  return r;
+}
+
+// ---------- 色とビット深度 ----------
+const PRIMARIES = { 1: 'bt709', 4: 'bt470m', 5: 'bt470bg', 6: 'smpte170m', 7: 'smpte240m', 8: 'film', 9: 'bt2020', 10: 'smpte428', 11: 'smpte431', 12: 'smpte432', 22: 'ebu3213' };
+const TRANSFER = { 1: 'bt709', 4: 'gamma22', 5: 'gamma28', 6: 'smpte170m', 7: 'smpte240m', 8: 'linear', 11: 'iec61966-2-4', 13: 'iec61966-2-1', 14: 'bt2020-10', 15: 'bt2020-12', 16: 'smpte2084', 18: 'arib-std-b67' };
+const MATRIX = { 0: 'rgb', 1: 'bt709', 4: 'fcc', 5: 'bt470bg', 6: 'smpte170m', 7: 'smpte240m', 8: 'ycgco', 9: 'bt2020-ncl', 10: 'bt2020-cl' };
+function codeName(map, code) { if (code === undefined || code === null) return null; if (code === 2) return 'unknown'; return map[code] || ('code-' + code); }
+function analyzeColor(mp4track) {
+  const colrList = (mp4track && mp4track.colr) || [];
+  const nclx = colrList.find(c => c.colour_type === 'nclx') || null;
+  const spsHex = mp4track && mp4track.avcC && mp4track.avcC.SPS && mp4track.avcC.SPS[0];
+  const sps = spsHex ? parseSps(spsHex) : null;
+  const vui = sps && sps.ok && sps.vui ? sps.vui : null;
+  const fromColr = nclx ? {
+    primaries: codeName(PRIMARIES, nclx.colour_primaries), transfer: codeName(TRANSFER, nclx.transfer_characteristics), matrix: codeName(MATRIX, nclx.matrix_coefficients),
+    range: nclx.full_range_flag === 1 ? 'full' : 'limited',
+    codes: { colour_primaries: nclx.colour_primaries, transfer_characteristics: nclx.transfer_characteristics, matrix_coefficients: nclx.matrix_coefficients, full_range_flag: nclx.full_range_flag }
+  } : null;
+  const fromSps = {
+    present: !!vui,
+    colourDescriptionPresent: !!(vui && vui.colour_description_present_flag),
+    videoSignalTypePresent: !!(vui && vui.video_signal_type_present_flag),
+    primaries: vui && vui.colour_description_present_flag ? codeName(PRIMARIES, vui.colour_primaries) : null,
+    transfer: vui && vui.colour_description_present_flag ? codeName(TRANSFER, vui.transfer_characteristics) : null,
+    matrix: vui && vui.colour_description_present_flag ? codeName(MATRIX, vui.matrix_coefficients) : null,
+    range: vui && vui.video_signal_type_present_flag ? (vui.video_full_range_flag ? 'full' : 'limited') : null
+  };
+  const conflicts = [];
+  const md = {};
+  for (const k of ['primaries', 'transfer', 'matrix', 'range']) {
+    const a = fromColr ? fromColr[k] : null, b = fromSps[k];
+    if (a !== null && b !== null && a !== b) { conflicts.push({ field: k, colr: a, sps: b }); md[k] = 'unknown'; }
+    else md[k] = a !== null ? a : (b !== null ? b : 'unknown');
+  }
+  // ビット深度
+  let bitDepth = { luma: null, chroma: null, source: 'unknown', basis: 'SPS を読めなかった' };
+  if (sps && sps.ok) {
+    if (sps.chroma_format_idc_present) bitDepth = { luma: 8 + sps.bit_depth_luma_minus8, chroma: 8 + sps.bit_depth_chroma_minus8, source: 'sps-explicit', basis: 'SPS の bit_depth_luma_minus8 = ' + sps.bit_depth_luma_minus8 + '、bit_depth_chroma_minus8 = ' + sps.bit_depth_chroma_minus8 + '（profile_idc ' + sps.profile_idc + '）' };
+    else bitDepth = { luma: 8, chroma: 8, source: 'profile-implied', basis: 'profile_idc ' + sps.profile_idc + '（' + sps.profileName + '）の SPS には bit_depth の項目が無い。H.264 §7.4.2.1.1 により bit_depth_luma_minus8・bit_depth_chroma_minus8 は 0 と推定され 8 ビット（SPS に書かれた値ではない）' };
+  }
+  md.bitDepth = bitDepth.luma;
+  md.bitDepthSource = bitDepth.source;
+  md.sourceMetadataPresent = !!(fromColr || fromSps.colourDescriptionPresent || fromSps.videoSignalTypePresent);
+  const notes = [];
+  if (vui && !vui.video_signal_type_present_flag) notes.push('SPS の VUI に video_signal_type が無い。H.264 の規定では video_full_range_flag は 0 と推定されるが、書かれた値ではないため range は unknown のまま');
+  if (!fromColr && colrList.length) notes.push('colr はあるが nclx ではない: ' + colrList.map(c => c.colour_type).join(', '));
+  const allKnown = ['primaries', 'transfer', 'matrix', 'range'].every(k => md[k] !== 'unknown' && !/^code-/.test(md[k])) && md.bitDepth !== null;
+  const colorDecision = { decision: (allKnown && conflicts.length === 0) ? 'metadata-confirmed' : 'unresolved', primaries: md.primaries, transfer: md.transfer, matrix: md.matrix, range: md.range, overrideNote: '試作の自動記録（利用者による割り当てなし）' };
+  return { colr: colrList, colrNclx: fromColr, sps: sps, spsColor: fromSps, conflicts, colorMetadata: md, colorDecision, bitDepth, notes };
+}
+
+// ---------- 試作 Media Index（映像） ----------
+function buildTrialIndex(direct, mp4) {
+  const errors = [], warnings = [];
+  const res = { status: 'error', errors, warnings, unsupported: null, header: null, presentationSegments: [], samples: [], checks: null };
+  if (!mp4 || !mp4.ok || !mp4.track) { errors.push({ code: 'NO_MP4BOX_DATA', message: 'MP4Box.js の結果が無い' }); return res; }
+  const tr = mp4.track;
+  const dtrack = direct.tracks.find(t => t.trackId === tr.id);
+  if (!dtrack || !dtrack.mdhd) { errors.push({ code: 'NO_DIRECT_TRACK', message: '直接読み取りで同じ track_id の mdhd が見つからない' }); return res; }
+  if (direct.errors.some(e => e.code === 'UNSAFE_INTEGER')) {
+    for (const e of direct.errors) if (e.code === 'UNSAFE_INTEGER') errors.push(e);
+    return res;
+  }
+  if (direct.hasMoof || direct.hasMvex) { res.status = 'unsupported'; res.unsupported = { reason: '断片化 MP4（moof / mvex）はこの試作では未対応', detail: { hasMoof: !!direct.hasMoof, hasMvex: !!direct.hasMvex } }; return res; }
+  const Tt = BigInt(dtrack.mdhd.timescale);
+  const Tm = direct.mvhd ? BigInt(direct.mvhd.timescale) : null;
+  if (Tt <= 0n) { errors.push({ code: 'ZERO_TIMESCALE', message: 'mdhd.timescale が 0' }); return res; }
+  // 1) MP4Box のサンプル値を BigInt へ（安全な整数でなければ停止）
+  const n = tr.samples.length;
+  if (!n) { errors.push({ code: 'NO_SAMPLES', message: 'サンプルが 0 個' }); return res; }
+  for (let i = 0; i < n; i++) {
+    const s = tr.samples[i];
+    for (const k of ['dts', 'cts', 'duration']) if (!Number.isSafeInteger(s[k])) { errors.push({ code: 'UNSAFE_INTEGER', where: 'mp4box.samples[' + i + '].' + k, value: String(s[k]), message: 'MP4Box.js の sample.' + k + ' が安全な整数でない（' + s[k] + '）' }); }
+    if (s.timescale !== Number(Tt)) { errors.push({ code: 'TIMESCALE_MISMATCH', message: 'sample.timescale と mdhd.timescale が違う' }); }
+  }
+  if (errors.length) return res;
+  // 2) stts から各サンプルの duration を求め、MP4Box の sample.duration と照合（最後のサンプルの扱いを記録）
+  const durs = [];
+  if (tr.stts) for (let r = 0; r < tr.stts.sample_counts.length; r++) for (let k = 0; k < tr.stts.sample_counts[r]; k++) durs.push(BigInt(tr.stts.sample_deltas[r]));
+  if (durs.length !== n) { errors.push({ code: 'STTS_COUNT_MISMATCH', message: 'stts のサンプル数（' + durs.length + '）と全サンプル数（' + n + '）が違う' }); return res; }
+  let durationMismatch = 0; const lastMp4Dur = tr.samples[n - 1].duration;
+  for (let i = 0; i < n; i++) if (BigInt(tr.samples[i].duration) !== durs[i]) durationMismatch++;
+  res.lastSampleDuration = { stts: durs[n - 1].toString(), mp4boxSampleDuration: String(lastMp4Dur), note: 'MP4Box.js 2.6.0 は最後のサンプルの duration を stts ではなく mdhd.duration − dts から作る（isofile buildTrakSampleLists）。試作では stts の値を durationTicks に使う。' };
+  if (durationMismatch) warnings.push({ code: 'DURATION_SOURCE_DIFF', message: 'MP4Box.js の sample.duration と stts の値が違うサンプル: ' + durationMismatch + ' 個' });
+  // 3) 編集リストの形を分類
+  const elst = dtrack.elst;
+  let segDef = null; // {kind, startTicks, endNum, endDen}
+  const minPts = tr.samples.reduce((m, s) => { const v = BigInt(s.cts); return m === null || v < m ? v : m; }, null);
+  const maxEnd = tr.samples.reduce((m, s, i) => { const v = BigInt(s.cts) + durs[i]; return m === null || v > m ? v : m; }, null);
+  if (!elst || elst.entryCount === 0) {
+    segDef = { originKind: 'container-origin', startTicks: minPts, endNum: maxEnd, endDen: 1n, note: elst ? 'elst はあるが項目が 0 個' : 'elst なし' };
+  } else {
+    const ents = elst.entries.map(e => ({ segDur: BigInt(e.segmentDuration), mediaTime: BigInt(e.mediaTime), ri: e.mediaRateInteger, rf: e.mediaRateFraction }));
+    let i = 0, emptyDur = 0n;
+    while (i < ents.length && ents[i].mediaTime === -1n) { emptyDur += ents[i].segDur; i++; }
+    const rest = ents.slice(i);
+    const reasons = [];
+    if (rest.length === 0) reasons.push('空編集（media_time = -1）しかない');
+    if (rest.length > 1) reasons.push('空編集でない項目が ' + rest.length + ' 個ある（複数の編集・途中の空編集を含む形）');
+    if (rest.length >= 1) {
+      const e = rest[0];
+      if (e.mediaTime < 0n) reasons.push('media_time が負（' + e.mediaTime + '）');
+      if (e.ri !== 1 || e.rf !== 0) reasons.push('等速でない（media_rate = ' + e.ri + ' + ' + e.rf + '/65536）');
+      if (e.segDur === 0n) reasons.push('segment_duration が 0（意味が仕様で決められない）');
+      if (Tm === null || Tm <= 0n) reasons.push('mvhd.timescale が読めない');
+    }
+    if (reasons.length) {
+      res.status = 'unsupported';
+      res.unsupported = { reason: 'この編集リストの形は未対応', details: reasons, elst: { version: elst.version, entries: elst.entries } };
+      return res;
+    }
+    const e = rest[0];
+    segDef = { originKind: 'edit-list', startTicks: e.mediaTime, endNum: e.mediaTime * Tm + e.segDur * Tt, endDen: Tm, leadingEmptyEditMovieTicks: emptyDur.toString() };
+    if (emptyDur > 0n) warnings.push({ code: 'LEADING_EMPTY_EDIT', message: '先頭に空編集がある（合計 ' + emptyDur + ' movie ticks）。仕様に従い負の時刻にはしない（正規化時刻 0 は最初に表示されるサンプル）' });
+  }
+  const endCeil = ceilDiv(segDef.endNum, segDef.endDen);
+  // 4) サンプルを segment に割り当て（半開区間 [start, end)。整数 pts について pts < 正確な終点 ⇔ pts < ceil(終点)）
+  const S = tr.samples.map((s, i) => {
+    const pts = BigInt(s.cts);
+    const inSeg = pts >= segDef.startTicks && pts * segDef.endDen < segDef.endNum;
+    return { i, pts, dts: BigInt(s.dts), dur: durs[i], sync: s.is_sync, seg: inSeg ? [0] : [] };
+  });
+  const presented = S.filter(s => s.seg.length === 1);
+  if (!presented.length) { errors.push({ code: 'NO_PRESENTED_SAMPLE', message: 'segment に入るサンプルが無い' }); return res; }
+  presented.sort((a, b) => (a.pts < b.pts ? -1 : a.pts > b.pts ? 1 : a.i - b.i));
+  const origin = presented[0].pts;
+  const toUs = (ticksNum, ticksDen) => roundHalfEven(ticksNum * 1000000n, ticksDen * Tt); // (ticksNum/ticksDen) / Tt 秒 → µs
+  const segStartUs = toUs(segDef.startTicks - origin, 1n);
+  const segEndUs = toUs(segDef.endNum - origin * segDef.endDen, segDef.endDen);
+  const numErrors = [];
+  const segment = {
+    segmentIndex: 0, sourcePtsStartTicks: segDef.startTicks.toString(), sourcePtsEndTicks: endCeil.toString(),
+    sourcePtsEndExact: { num: segDef.endNum.toString(), den: segDef.endDen.toString() },
+    normalizedStartUs: bigToSafeNumber(segStartUs, 'segment.normalizedStartUs', numErrors), normalizedEndUs: bigToSafeNumber(segEndUs, 'segment.normalizedEndUs', numErrors),
+    originKind: segDef.originKind
+  };
+  if (segDef.note) segment.note = segDef.note;
+  if (segDef.leadingEmptyEditMovieTicks) segment.leadingEmptyEditMovieTicks = segDef.leadingEmptyEditMovieTicks;
+  res.presentationSegments = [segment];
+  // 5) 表示順・正規化時刻
+  presented.forEach((s, k) => { s.disp = k; s.us = toUs(s.pts - origin, 1n); s.endUs = toUs(s.pts + s.dur - origin, 1n); });
+  res.samples = S.map(s => ({
+    sampleIndex: s.i, decodeOrderIndex: s.i, displayOrderIndex: s.disp === undefined ? null : s.disp,
+    dtsTicks: s.dts.toString(), ptsTicks: s.pts.toString(), durationTicks: s.dur.toString(),
+    normalizedPtsUs: s.us === undefined ? null : bigToSafeNumber(s.us, 'sample[' + s.i + '].normalizedPtsUs', numErrors),
+    normalizedDurationUs: s.us === undefined ? null : bigToSafeNumber(s.endUs - s.us, 'sample[' + s.i + '].normalizedDurationUs', numErrors),
+    isSyncSample: s.sync, segmentIndex: s.seg.length === 1 ? 0 : null, sizeBytes: tr.samples[s.i].size
+  }));
+  for (const e of numErrors) errors.push(e);
+  // 6) 検査
+  let dupRaw = 0, dupUs = 0, gaps = 0, overlaps = 0; const examples = { duplicates: [], gaps: [], overlaps: [] };
+  for (let k = 1; k < presented.length; k++) {
+    const a = presented[k - 1], b = presented[k];
+    if (a.pts === b.pts) { dupRaw++; if (examples.duplicates.length < 5) examples.duplicates.push({ sampleIndexA: a.i, sampleIndexB: b.i, ptsTicks: a.pts.toString() }); }
+    else if (a.us === b.us) dupUs++;
+    const end = a.pts + a.dur;
+    if (end < b.pts) { gaps++; if (examples.gaps.length < 5) examples.gaps.push({ afterSampleIndex: a.i, endTicks: end.toString(), nextPtsTicks: b.pts.toString() }); }
+    else if (end > b.pts) { overlaps++; if (examples.overlaps.length < 5) examples.overlaps.push({ sampleIndex: a.i, endTicks: end.toString(), nextPtsTicks: b.pts.toString() }); }
+  }
+  const last = presented[presented.length - 1];
+  const lastEndNum = (last.pts + last.dur) * segDef.endDen;
+  const tail = lastEndNum === segDef.endNum ? 'equal' : (lastEndNum < segDef.endNum ? 'ends-before-segment-end' : 'extends-beyond-segment-end');
+  let reorder = false; for (let k = 1; k < n; k++) if (S[k].pts < S[k - 1].pts) { reorder = true; break; }
+  const syncIdx = S.filter(s => s.sync).map(s => s.i);
+  let maxKeyInterval = null; for (let k = 1; k < syncIdx.length; k++) { const d = syncIdx[k] - syncIdx[k - 1]; if (maxKeyInterval === null || d > maxKeyInterval) maxKeyInterval = d; }
+  res.checks = {
+    displayOrderStrictlyIncreasing: dupRaw === 0 && dupUs === 0,
+    duplicateRawPts: dupRaw, duplicateNormalizedUsAfterRounding: dupUs,
+    gaps, overlaps, examples,
+    lastSampleVsSegmentEnd: tail,
+    samplesInNoSegment: S.length - presented.length, samplesInMultipleSegments: 0,
+    everySampleInExactlyOneSegment: S.length === presented.length,
+    firstPresentedIsSync: !!presented[0].sync, firstDecodeIsSync: !!S[0].sync,
+    segmentStartsAtFirstPresentedSample: segDef.startTicks === origin,
+    decodeAndDisplayOrderDiffer: reorder,
+    totalSamples: n, presentedSamples: presented.length, syncSamples: syncIdx.length, maxKeyIntervalFrames: maxKeyInterval,
+    firstPresentedNormalizedUs: Number(presented[0].us), lastPresentedNormalizedUs: bigToSafeNumber(last.us, 'last.normalizedPtsUs', errors)
+  };
+  if (S.length !== presented.length) warnings.push({ code: 'SAMPLES_OUTSIDE_SEGMENT', message: 'どの segment にも入らない（表示されない）サンプル: ' + (S.length - presented.length) + ' 個' });
+  res.header = {
+    indexVersion: 1, streamKind: 'video', streamIndex: tr.trackIndex, trackId: tr.id, codec: tr.codec,
+    timeBase: { num: '1', den: Tt.toString() }, durationUs: segment.normalizedEndUs,
+    note: '試作。assetId・streamId・parserId などのアプリ側の識別子は付けていない'
+  };
+  res.status = errors.length ? 'error' : 'built';
+  return res;
+}
+
+// ---------- Mediabunny と試作の比較 ----------
+function compareMediabunny(trial, mb) {
+  const out = { available: false };
+  if (!mb || !mb.ok || !trial || trial.status !== 'built') return out;
+  out.available = true;
+  const P = mb.packets, S = trial.samples;
+  out.packetCount = P.length; out.sampleCount = S.length; out.countMatches = P.length === S.length;
+  let seqMismatch = 0, typeMismatch = 0, compared = 0, agree = 0, maxAbs = 0, durMismatch = 0, notPresented = 0;
+  const examples = []; let offMin = Infinity, offMax = -Infinity;
+  const Tt = BigInt(trial.header.timeBase.den);
+  const first = S.find(s => s.displayOrderIndex === 0);
+  const origin = first ? BigInt(first.ptsTicks) : 0n;
+  const m = Math.min(P.length, S.length);
+  for (let i = 0; i < m; i++) {
+    const p = P[i], s = S[i];
+    if (p.sequenceNumber !== s.decodeOrderIndex) seqMismatch++;
+    if ((p.type === 'key') !== s.isSyncSample) typeMismatch++;
+    if (s.normalizedPtsUs === null) { notPresented++; continue; }
+    compared++;
+    const mbUs = p.timestamp * 1e6, d = mbUs - s.normalizedPtsUs;
+    if (Math.abs(d) > maxAbs) maxAbs = Math.abs(d);
+    if (Math.round(mbUs) === s.normalizedPtsUs) agree++; else if (examples.length < 8) examples.push({ sampleIndex: s.sampleIndex, normalizedPtsUs: s.normalizedPtsUs, mediabunnyTimestampSec: p.timestamp, diffUs: d });
+    const exactUs = Number(BigInt(s.ptsTicks) - origin) * 1e6 / Number(Tt); // ずれの傾向を見るためだけの浮動小数
+    const off = mbUs - exactUs; if (off < offMin) offMin = off; if (off > offMax) offMax = off;
+    const durUs = Number(roundHalfEven(BigInt(s.durationTicks) * 1000000n, Tt));
+    if (Math.round(p.duration * 1e6) !== durUs) durMismatch++;
+  }
+  Object.assign(out, {
+    comparedPresentedSamples: compared, timeAgreeCount: compared ? agree : 0, timeMismatchCount: compared - agree, maxAbsDiffUs: maxAbs,
+    constantOffsetUs: compared && offMax - offMin < 0.01 && Math.abs(offMax) >= 0.5 ? Math.round(offMax * 1000) / 1000 : null, mismatchExamples: examples,
+    sequenceNumberMismatch: seqMismatch, keyTypeMismatch: typeMismatch, durationMismatch: durMismatch, notPresentedSamples: notPresented,
+    definition: '一致 = Math.round(Mediabunny timestamp × 1e6) が試作の normalizedPtsUs と等しい。パケットは復号順の位置で対応づけ。'
+  });
+  return out;
+}
+
+// ---------- 基準動画との比較 ----------
+function compareReference(report) {
+  const t = report.trialIndex, mp = report.mp4box && report.mp4box.track, mb = report.mediabunny;
+  const ck = t && t.checks;
+  const mbVals = {};
+  if (mb && mb.ok) {
+    const P = mb.packets; const keys = P.map((p, i) => p.type === 'key' ? i : -1).filter(i => i >= 0);
+    let mx = null; for (let k = 1; k < keys.length; k++) { const d = keys[k] - keys[k - 1]; if (mx === null || d > mx) mx = d; }
+    let reo = false; for (let i = 1; i < P.length; i++) if (P[i].timestamp < P[i - 1].timestamp) { reo = true; break; }
+    const ts = P.map(p => p.timestamp);
+    Object.assign(mbVals, { width: mb.codedWidth, height: mb.codedHeight, codec: mb.codecString, frames: P.length, keyframes: keys.length, maxKey: mx, reorder: reo, first: ts.length ? Math.min(...ts) : null, last: ts.length ? Math.max(...ts) : null });
+  }
+  const rows = [];
+  const add = (label, expected, trialV, mbV, eq) => rows.push({ item: label, expected, trial: trialV === undefined ? null : trialV, mediabunny: mbV === undefined ? null : mbV, trialMatches: trialV === undefined || trialV === null ? null : eq(trialV), mediabunnyMatches: mbV === undefined || mbV === null ? null : eq(mbV) });
+  const same = e => v => v === e;
+  add('ファイルサイズ（バイト）', REFERENCE.sizeBytes, report.file ? report.file.sizeBytes : null, null, same(REFERENCE.sizeBytes));
+  add('幅', REFERENCE.width, mp ? mp.width : null, mbVals.width, same(REFERENCE.width));
+  add('高さ', REFERENCE.height, mp ? mp.height : null, mbVals.height, same(REFERENCE.height));
+  add('コーデック文字列', REFERENCE.codec, mp ? mp.codec : null, mbVals.codec, same(REFERENCE.codec));
+  add('フレーム数', REFERENCE.frames, ck ? ck.totalSamples : null, mbVals.frames, same(REFERENCE.frames));
+  add('キーフレーム数', REFERENCE.keyframes, ck ? ck.syncSamples : null, mbVals.keyframes, same(REFERENCE.keyframes));
+  add('キーフレームの最大間隔（復号順のフレーム数）', REFERENCE.maxKeyIntervalFrames, ck ? ck.maxKeyIntervalFrames : null, mbVals.maxKey, same(REFERENCE.maxKeyIntervalFrames));
+  add('表示順の並べ替えあり', REFERENCE.reorder, ck ? ck.decodeAndDisplayOrderDiffer : null, mbVals.reorder, same(REFERENCE.reorder));
+  add('先頭の時刻（秒）', 0, ck ? ck.firstPresentedNormalizedUs / 1e6 : null, mbVals.first, v => v === 0);
+  add('最後のフレームの時刻（秒・約）', REFERENCE.lastFrameTimeSec, ck && ck.lastPresentedNormalizedUs !== null ? ck.lastPresentedNormalizedUs / 1e6 : null, mbVals.last, v => Math.abs(v - REFERENCE.lastFrameTimeSec) <= REFERENCE.lastFrameToleranceSec);
+  return { source: REFERENCE.source, note: '違っていても値を合わせない。「違い」はそのまま表示する。最後のフレームは ±' + REFERENCE.lastFrameToleranceSec + ' 秒以内を「同じ」とする。', rows };
+}
+
+// ---------- Media Index v1 映像項目ごとの取得状況 ----------
+function buildFieldTable(r) {
+  const mp = r.mp4box && r.mp4box.ok ? r.mp4box.track : null, mb = r.mediabunny && r.mediabunny.ok ? r.mediabunny : null;
+  const d = r.direct, dt = d && mp ? d.tracks.find(t => t.trackId === mp.id) : null, cmp = r.comparison || {}, col = r.color || {};
+  const GOT = '取得できた', NO = '取得できない', UNK = '不明';
+  const rows = [];
+  const add = (sec, field, mpS, mpE, mbS, mbE) => rows.push({ section: sec, field, mp4box: { status: mpS, evidence: mpE }, mediabunny: { status: mbS, evidence: mbE } });
+  const na = 'ライブラリの役割外（アプリが付与する）';
+  add('§2', 'indexVersion / assetId / streamId / parserId / parserVersion', NO, na, NO, na);
+  add('§2', 'streamKind', mp ? GOT : NO, mp ? 'getInfo().videoTracks（type = ' + mp.type + '）' : 'MP4Box 結果なし', mb ? GOT : NO, mb ? 'Input.getVideoTracks()（' + mb.videoTrackCount + ' 本）' : 'Mediabunny 結果なし');
+  add('§2', 'streamIndex（診断用）', mp ? GOT : NO, mp ? 'getInfo().tracks の位置 ' + mp.trackIndex + '・track_id ' + mp.id : '', mb ? GOT : NO, mb ? 'InputTrack.id = ' + mb.trackId + '（track_id）' : '');
+  add('§2', 'assetFingerprint', NO, 'ライブラリの役割外。このページが SHA-256 を端末内で計算', NO, '同左');
+  add('§2', 'codec', mp ? GOT : NO, mp ? 'tracks[].codec = ' + mp.codec : '', mb ? GOT : NO, mb ? 'getCodecParameterString() = ' + mb.codecString + '（getCodec() = ' + mb.codec + '）' : '');
+  const ts = dt && dt.mdhd ? dt.mdhd.timescale : null;
+  add('§2', 'timeBase', mp ? (String(mp.mdhd.timescale) === ts ? GOT : UNK) : NO, mp ? 'mdhd.timescale = ' + mp.mdhd.timescale + '（直接読み取り ' + ts + '）' : '', mb ? (String(mb.timeResolution) === ts ? GOT : UNK) : NO, mb ? 'getTimeResolution() = ' + mb.timeResolution + '（直接読み取り ' + ts + '）。Number で返る' : '');
+  const t = r.trialIndex;
+  add('§2', 'durationUs', t && t.status === 'built' ? GOT : UNK, t && t.status === 'built' ? '生の値（mdhd・elst・サンプル表）から試作で計算 = ' + t.header.durationUs + ' µs' : '試作を作れなかった', mb && mb.computedDurationSec !== null ? UNK : NO, mb ? 'computeDuration() = ' + mb.computedDurationSec + ' 秒（浮動小数。正規化の基準が試作と同じかは不明）' : '');
+  // 色
+  const spsOk = col.sps && col.sps.ok;
+  for (const k of ['primaries', 'transfer', 'matrix', 'range']) {
+    const cv = col.colrNclx ? col.colrNclx[k] : null, sv = col.spsColor ? col.spsColor[k] : null;
+    const mpS = (cv !== null || sv !== null) ? (col.conflicts && col.conflicts.some(c => c.field === k) ? UNK : GOT) : NO;
+    const mpE = 'colr(nclx): ' + (cv === null ? 'なし' : cv) + ' / SPS VUI（avcC の SPS をこのページで解析）: ' + (sv === null ? (spsOk ? '書かれていない' : 'SPS 解析不可') : sv) + ' → 試作 ' + (col.colorMetadata ? col.colorMetadata[k] : '');
+    const mbv = mb && mb.colorSpace ? (k === 'range' ? (mb.colorSpace.fullRange === null ? null : (mb.colorSpace.fullRange ? 'full' : 'limited')) : mb.colorSpace[k]) : null;
+    const trialV = col.colorMetadata ? col.colorMetadata[k] : null;
+    const mbS = mbv === null || mbv === undefined ? NO : (mbv === trialV ? GOT : UNK);
+    add('§3', 'colorMetadata.' + k, mpS, mpE, mbS, 'getColorSpace() = ' + (mbv === null || mbv === undefined ? 'なし' : mbv) + '。colr を優先し、無い項目を SPS で埋めた合成値で、出所の区別は返さない');
+  }
+  add('§3', 'colorMetadata.bitDepth', spsOk ? GOT : NO, col.bitDepth ? (col.bitDepth.luma + ' ビット / 根拠: ' + col.bitDepth.source + ' — ' + col.bitDepth.basis) : '', NO, '公開 API にビット深度は無い');
+  add('§3', 'colorMetadata.sourceMetadataPresent', GOT, 'colr の有無と SPS VUI を別々に記録', UNK, 'getColorSpace() は合成値のため、書かれていたかを区別できない');
+  // 編集リスト
+  let mpElstS = GOT, mpElstE;
+  if (!mp) { mpElstS = NO; mpElstE = ''; }
+  else if (!mp.elst && !(dt && dt.elst)) mpElstE = 'elst なし（直接読み取りでも無し）';
+  else if (r.elstComparison && r.elstComparison.equal) mpElstE = 'trak.edts.elst（version ' + mp.elst.version + '・' + mp.elst.entries.length + ' 項目）が直接読み取りと一致';
+  else { mpElstS = UNK; mpElstE = '直接読み取りと違う: ' + (r.elstComparison ? r.elstComparison.differences.join(' / ') : ''); }
+  add('§3.2', 'presentationSegments（編集リストの生の値）', mpElstS, mpElstE, NO, '公開 API に無い。内部で最初の通常編集の media_time と先頭の空編集だけを timestamp に反映し、複数編集は警告して先頭だけ使う');
+  // サンプル
+  add('§4', 'decodeOrderIndex', mp ? GOT : NO, 'getTrackSamplesInfo() の配列順・sample.number', mb ? (cmp.sequenceNumberMismatch === 0 && cmp.countMatches ? GOT : UNK) : NO, mb ? 'EncodedPacket.sequenceNumber（復号順の位置との不一致 ' + cmp.sequenceNumberMismatch + ' 件）' : '');
+  add('§4', 'displayOrderIndex', NO, '直接は無い。整数の cts を並べ替えて試作で導出', NO, '直接は無い。導出には浮動小数の timestamp の並べ替えが必要');
+  const unsafeMp = t && t.errors ? t.errors.filter(e => /mp4box\.samples/.test(e.where || '')).length : 0;
+  add('§4', 'ptsTicks', mp ? (unsafeMp ? UNK : GOT) : NO, 'sample.cts（整数の tick。Number）', NO, 'timestamp は (pts − 編集オフセット) ÷ timescale の秒（浮動小数）。生の tick は返さない');
+  add('§4', 'dtsTicks', mp ? (unsafeMp ? UNK : GOT) : NO, 'sample.dts（整数の tick。Number）', NO, 'DTS の項目が無い');
+  const ld = t && t.lastSampleDuration;
+  add('§4', 'durationTicks', mp ? (ld && ld.stts !== ld.mp4boxSampleDuration ? UNK : GOT) : NO, 'sample.duration。ただし最後のサンプルは mdhd.duration − dts から作られる' + (ld ? '（stts ' + ld.stts + ' / MP4Box ' + ld.mp4boxSampleDuration + '）' : ''), NO, 'duration は秒（浮動小数）');
+  add('§4', 'isSyncSample', mp ? GOT : NO, 'sample.is_sync（stss。stss が無いと全サンプル true）' + (mp ? '・stss ' + (mp.stssPresent ? 'あり' : 'なし') : ''), mb ? (cmp.keyTypeMismatch === 0 ? GOT : UNK) : NO, mb ? 'EncodedPacket.type（MP4Box との不一致 ' + cmp.keyTypeMismatch + ' 件。metadataOnly では中身を確かめない）' : '');
+  add('§4', 'normalizedPtsUs / normalizedDurationUs', NO, '直接は無い。生の値から試作で計算（BigInt・偶数丸め1回）', mb ? UNK : NO, mb && cmp.available ? 'timestamp・duration（秒）。試作との時刻一致 ' + cmp.timeAgreeCount + ' / ' + cmp.comparedPresentedSamples + '、最大差 ' + fmtNum(cmp.maxAbsDiffUs) + ' µs' : '');
+  return rows;
+}
+
+// ---------- 要約（初心者向け） ----------
+function buildSummary(r) {
+  const L = [];
+  if (r.stop) { L.push({ level: 'ng', text: '調査を止めました: ' + r.stop.reason }); return L; }
+  if (r.file) L.push({ level: r.file.sizeMatchesReference ? 'ok' : 'wa', text: 'ファイルサイズ ' + r.file.sizeBytes.toLocaleString('ja-JP') + ' バイト（基準 7,590,582 バイトと' + (r.file.sizeMatchesReference ? '同じ' : '違う') + '）。SHA-256: ' + (r.file.sha256 || '計算できなかった') });
+  const t = r.trialIndex, c = r.comparison;
+  if (t && t.status === 'built') {
+    const ck = t.checks;
+    L.push({ level: 'ok', text: '試作データ: ' + ck.totalSamples + ' フレーム（表示されるもの ' + ck.presentedSamples + '）、キーフレーム ' + ck.syncSamples + ' 個、時間単位 1/' + t.header.timeBase.den + ' 秒' });
+    if (c && c.available) L.push({ level: c.timeMismatchCount === 0 && c.countMatches ? 'ok' : 'wa', text: ck.presentedSamples + ' フレーム中 ' + c.timeAgreeCount + ' フレームの時刻が一致（Mediabunny と試作データ。最大差 ' + fmtNum(c.maxAbsDiffUs) + ' µs' + (c.constantOffsetUs ? '、一定のずれ ' + c.constantOffsetUs + ' µs' : '') + '）' });
+    const probs = [];
+    if (ck.duplicateRawPts || ck.duplicateNormalizedUsAfterRounding) probs.push('重複した時刻 ' + (ck.duplicateRawPts + ck.duplicateNormalizedUsAfterRounding));
+    if (ck.gaps) probs.push('すき間 ' + ck.gaps); if (ck.overlaps) probs.push('重なり ' + ck.overlaps);
+    if (!ck.everySampleInExactlyOneSegment) probs.push('segment に入らないサンプル ' + ck.samplesInNoSegment);
+    if (!ck.firstPresentedIsSync) probs.push('最初に表示されるフレームがキーフレームでない');
+    L.push({ level: probs.length ? 'wa' : 'ok', text: probs.length ? '検査で見つかったこと: ' + probs.join('、') : '検査: 表示順は厳密に増加、重複・すき間・重なりなし、全サンプルがちょうど1つの segment に入り、最初のフレームはキーフレーム' });
+  } else if (t && t.status === 'unsupported') {
+    L.push({ level: 'wa', text: '試作データは作っていません: ' + t.unsupported.reason + (t.unsupported.details ? '（' + t.unsupported.details.join(' / ') + '）' : '') });
+  } else if (t) {
+    L.push({ level: 'ng', text: '試作データを作れませんでした: ' + t.errors.map(e => e.message).join(' / ') });
+  }
+  if (r.color) {
+    const m = r.color.colorMetadata;
+    L.push({ level: r.color.conflicts.length ? 'wa' : 'ok', text: '色: primaries ' + m.primaries + ' / transfer ' + m.transfer + ' / matrix ' + m.matrix + ' / range ' + m.range + ' / ビット深度 ' + (m.bitDepth === null ? 'unknown' : m.bitDepth + '（' + m.bitDepthSource + '）') + (r.color.conflicts.length ? '。colr と SPS の食い違い ' + r.color.conflicts.length + ' 件' : '') });
+  }
+  if (r.referenceComparison) {
+    const rows = r.referenceComparison.rows; const diffs = rows.filter(x => x.trialMatches === false || x.mediabunnyMatches === false);
+    L.push({ level: diffs.length ? 'wa' : 'ok', text: '基準動画の記録との比較: ' + rows.length + ' 項目中 違い ' + diffs.length + ' 項目' + (diffs.length ? '（' + diffs.map(x => x.item).join('、') + '）' : '') });
+  }
+  if (r.errors && r.errors.length) L.push({ level: 'ng', text: 'エラー ' + r.errors.length + ' 件（詳細は下の表と JSON）' });
+  L.push({ level: 'mu', text: 'この結果はライブラリの採用や仕様への適合を判断するものではありません。' });
+  return L;
+}
+
+// ---------- 全体の流れ ----------
+function compareElst(direct, mp) {
+  const dt = direct.tracks.find(t => t.trackId === mp.id);
+  const de = dt ? dt.elst : null, me = mp.elst;
+  const differences = [];
+  if (!de && !me) return { equal: true, differences, bothAbsent: true };
+  if (!de || !me) { differences.push('片方にだけ elst がある'); return { equal: false, differences }; }
+  if (de.version !== me.version) differences.push('version: 直接 ' + de.version + ' / MP4Box ' + me.version);
+  if (de.entries.length !== me.entries.length) differences.push('項目数: 直接 ' + de.entries.length + ' / MP4Box ' + me.entries.length);
+  const n = Math.min(de.entries.length, me.entries.length);
+  for (let i = 0; i < n; i++) {
+    const a = de.entries[i], b = me.entries[i];
+    const chk = (name, exact, num) => {
+      if (!Number.isSafeInteger(num) || BigInt(num) !== BigInt(exact)) differences.push('[' + i + '].' + name + ': 直接 ' + exact + ' / MP4Box ' + (typeof num === 'number' ? (Number.isSafeInteger(num) ? String(num) : num.toExponential() + '（安全な整数でない）') : String(num)));
+    };
+    chk('segment_duration', a.segmentDuration, b.segment_duration);
+    chk('media_time', a.mediaTime, b.media_time);
+    if (a.mediaRateInteger !== b.media_rate_integer || a.mediaRateFraction !== b.media_rate_fraction) differences.push('[' + i + '].media_rate が違う');
+  }
+  return { equal: differences.length === 0, differences };
+}
+function compareHeaders(direct, mp) {
+  const out = [];
+  const dt = direct.tracks.find(t => t.trackId === mp.id);
+  const pair = (name, exact, num) => out.push({ field: name, direct: exact, mp4box: num, equal: exact !== null && Number.isSafeInteger(num) && BigInt(num) === BigInt(exact), mp4boxIsSafeInteger: Number.isSafeInteger(num) });
+  if (direct.mvhd && mp.movie) { pair('mvhd.timescale', direct.mvhd.timescale, mp.movie.timescale); pair('mvhd.duration', direct.mvhd.duration, mp.movie.duration); }
+  if (dt && dt.mdhd) { pair('mdhd.timescale', dt.mdhd.timescale, mp.mdhd.timescale); pair('mdhd.duration', dt.mdhd.duration, mp.mdhd.duration); }
+  return out;
+}
+function isH264EntryType(t) { return t === 'avc1' || t === 'avc2' || t === 'avc3' || t === 'avc4'; }
+
+async function probeBuffer(buffer, libs, opts) {
+  opts = opts || {};
+  const tStart = now();
+  const report = newReport(opts);
+  report.file = { sizeBytes: buffer.byteLength, sha256: null, referenceSizeBytes: REFERENCE.sizeBytes, sizeMatchesReference: buffer.byteLength === REFERENCE.sizeBytes };
+  try {
+    // 構造の確認（拡張子・MIME は使わない）
+    let t0 = now();
+    const direct = readDirect(buffer);
+    report.timingsMs.direct = Math.round(now() - t0);
+    report.direct = direct;
+    if (!direct.ftyp || !direct.hasMoov) return stopWith(report, 'MP4 の構造（ftyp と moov）が見つからない。H.264 の MP4 ではないと判断して止めました', tStart);
+    if (direct.ftyp.majorBrand === 'qt  ') return stopWith(report, 'QuickTime（MOV）形式（ftyp の major brand が "qt  "）。MP4 ではないため止めました', tStart);
+    if (!libs || !libs.mp4box) return stopWith(report, 'MP4Box.js を読み込めていない', tStart);
+    report.mp4box = await runMp4Box(libs.mp4box, buffer, { token: opts.token, chunkSize: opts.chunkSize });
+    report.timingsMs.mp4box = report.mp4box.elapsedMs;
+    if (!report.mp4box.ok) return stopWith(report, 'MP4Box.js で映像トラックを読めない（' + report.mp4box.errors.map(e => e.message).join(' / ') + '）', tStart);
+    const et = report.mp4box.track.sampleEntryType;
+    if (!isH264EntryType(et) || !report.mp4box.track.avcC) return stopWith(report, 'H.264 ではない（映像のサンプル記述 ' + et + (report.mp4box.track.avcC ? '' : '・avcC なし') + '）。止めました', tStart);
+    if (opts.token && opts.token.cancelled) throw new Error('中止しました');
+    // A: 同一性
+    t0 = now();
+    if (opts.digest) { try { report.file.sha256 = await opts.digest(buffer); } catch (e) { report.errors.push({ code: 'SHA256_FAILED', message: errMsg(e) }); } }
+    else report.errors.push({ code: 'SHA256_UNAVAILABLE', message: 'この環境では SHA-256 を計算できない（crypto.subtle が無い）' });
+    report.timingsMs.sha256 = Math.round(now() - t0);
+    // C: Mediabunny
+    if (libs.mediabunny) {
+      report.mediabunny = await runMediabunny(libs.mediabunny, buffer, report.mp4box.track.id, { token: opts.token });
+      report.timingsMs.mediabunny = report.mediabunny.elapsedMs;
+    } else report.mediabunny = { ok: false, errors: [{ code: 'NOT_LOADED', message: 'Mediabunny を読み込めていない' }] };
+    // D と B の照合
+    report.headerComparison = compareHeaders(direct, report.mp4box.track);
+    report.elstComparison = compareElst(direct, report.mp4box.track);
+    // E: 色
+    report.color = analyzeColor(report.mp4box.track);
+    // 試作
+    t0 = now();
+    report.trialIndex = buildTrialIndex(direct, report.mp4box);
+    report.timingsMs.trial = Math.round(now() - t0);
+    report.comparison = compareMediabunny(report.trialIndex, report.mediabunny);
+    report.referenceComparison = compareReference(report);
+    report.fieldTable = buildFieldTable(report);
+    collectErrors(report);
+    report.summary = buildSummary(report);
+  } catch (e) {
+    report.errors.push({ code: 'EXCEPTION', message: errMsg(e) });
+    report.summary = [{ level: 'ng', text: 'エラーで止まりました: ' + errMsg(e) }];
+  } finally {
+    releaseActive();
+    report.timingsMs.total = Math.round(now() - tStart);
+  }
+  return report;
+}
+function collectErrors(r) {
+  const push = (src, list) => { for (const e of list || []) r.errors.push(Object.assign({ source: src }, e)); };
+  push('direct', r.direct && r.direct.errors); push('mp4box', r.mp4box && r.mp4box.errors); push('mediabunny', r.mediabunny && r.mediabunny.errors); push('trialIndex', r.trialIndex && r.trialIndex.errors);
+}
+function stopWith(report, reason, tStart) {
+  report.stop = { reason };
+  collectErrors(report);
+  report.summary = buildSummary(report);
+  report.timingsMs.total = Math.round(now() - tStart);
+  releaseActive();
+  return report;
+}
+/** Blob/File から調べる。ファイル名・パス・種類（MIME）は読まない。 */
+async function probeBlob(blob, libs, opts) {
+  opts = opts || {};
+  const size = blob.size;
+  if (size > SIZE_LIMIT_BYTES) {
+    const r = newReport(opts);
+    r.file = { sizeBytes: size, sha256: null, referenceSizeBytes: REFERENCE.sizeBytes, sizeMatchesReference: false };
+    r.stop = { reason: 'ファイルが 200MB（200,000,000 バイト）を超えている（' + size.toLocaleString('ja-JP') + ' バイト）。読み込まずに止めました' };
+    r.summary = buildSummary(r);
+    return r;
+  }
+  const t0 = now();
+  let buffer = await blob.arrayBuffer();
+  const readMs = Math.round(now() - t0);
+  try {
+    const r = await probeBuffer(buffer, libs, opts);
+    r.timingsMs.read = readMs;
+    return r;
+  } finally { buffer = null; }
+}
+function newReport(opts) {
+  return {
+    schema: TOOL.schema, tool: { name: TOOL.name, version: TOOL.version }, createdAt: new Date().toISOString(),
+    device: opts.device || '未選択', environment: opts.environment || null,
+    libraries: { mp4box: { version: LIB_VERSIONS.mp4box, path: 'vendor/mp4box-2.6.0/mp4box.all.mjs' }, mediabunny: { version: LIB_VERSIONS.mediabunny, path: 'vendor/mediabunny.min.mjs' } },
+    privacy: 'JSON には動画の中身・ファイル名・端末内のパス・メタデータのタグ値を入れない。判定に必要な SPS（数十バイト）だけを入れる。',
+    timingsMs: {}, errors: []
+  };
+}
+function now() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
+function errMsg(e) { return e && e.message ? String(e.message) : String(e); }
+function fmtNum(x) { return x === null || x === undefined ? '-' : (Math.round(x * 1000) / 1000).toString(); }
+
+G.MIP_CORE = { TOOL, LIB_VERSIONS, SIZE_LIMIT_BYTES, REFERENCE, roundHalfEven, floorDiv, ceilDiv, readDirect, runMp4Box, runMediabunny, releaseActive, parseSps, analyzeColor, buildTrialIndex, compareMediabunny, compareReference, buildFieldTable, buildSummary, compareElst, compareHeaders, probeBuffer, probeBlob, fmtNum };
+})(globalThis);
+</script>
+
+<!-- 画面（DOM を使う部分） -->
+<script type="module">
+const C = globalThis.MIP_CORE;
+const $ = id => document.getElementById(id);
+const libs = {};
+let current = null;   // { token }
+let lastReport = null;
+
+function setStatus(text, cls) { const s = $('status'); s.textContent = text; s.className = cls || ''; }
+function esc(v) { return String(v === null || v === undefined ? '-' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
+function selectedDevice() { const r = document.querySelector('input[name=dev]:checked'); return r ? r.value : '未選択'; }
+function environment() {
+  const n = navigator;
+  return { userAgent: n.userAgent, platform: n.platform || null, maxTouchPoints: n.maxTouchPoints ?? null, hardwareConcurrency: n.hardwareConcurrency ?? null, secureContext: !!globalThis.isSecureContext, cryptoSubtle: !!(globalThis.crypto && crypto.subtle) };
+}
+async function sha256(buf) {
+  const d = await crypto.subtle.digest('SHA-256', buf);
+  return Array.from(new Uint8Array(d), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function loadLibs() {
+  const errs = [];
+  try { libs.mp4box = await import('./vendor/mp4box-2.6.0/mp4box.all.mjs'); } catch (e) { errs.push('MP4Box.js: ' + (e && e.message || e)); }
+  try { libs.mediabunny = await import('./vendor/mediabunny.min.mjs'); } catch (e) { errs.push('Mediabunny: ' + (e && e.message || e)); }
+  if (errs.length) setStatus('ライブラリを読み込めませんでした: ' + errs.join(' / '), 'ng');
+  else setStatus('準備できました。端末を選んでから動画ファイルを選んでください。', 'ok');
+}
+
+function releaseAll(reason) {
+  if (current) { current.token.cancelled = true; current = null; }
+  const n = C.releaseActive();
+  $('file').value = '';
+  return n;
+}
+
+async function onFile() {
+  const f = $('file').files && $('file').files[0];
+  if (!f) return;
+  releaseAll('new-file');
+  const me = { token: { cancelled: false } };
+  current = me;
+  lastReport = null; $('saveJson').disabled = true; $('copyJson').disabled = true;
+  $('summary').innerHTML = '<small>調べています…</small>'; $('details').innerHTML = '';
+  setStatus('読み込み中（' + f.size.toLocaleString('ja-JP') + ' バイト）…');
+  const digest = (globalThis.crypto && crypto.subtle) ? sha256 : null;
+  let report;
+  try {
+    report = await C.probeBlob(f, libs, { token: me.token, digest, device: selectedDevice(), environment: environment() });
+  } catch (e) {
+    C.releaseActive();
+    report = null;
+    if (current === me) setStatus('エラー: ' + (e && e.message || e), 'ng');
+  }
+  $('file').value = '';
+  if (current !== me) return; // 途中で別のファイルが選ばれた
+  current = null;
+  if (!report) return;
+  lastReport = report;
+  render(report);
+  $('saveJson').disabled = false; $('copyJson').disabled = false;
+  setStatus(report.stop ? '止めました（理由は下）' : '完了しました（' + report.timingsMs.total + ' ms）。読み込んだ動画のデータは解放済みです。', report.stop ? 'ng' : 'ok');
+}
+
+function render(r) {
+  $('summary').innerHTML = '<ul>' + r.summary.map(l => '<li class="' + l.level + '">' + esc(l.text) + '</li>').join('') + '</ul>';
+  let h = '';
+  if (r.fieldTable) {
+    h += '<h2>Media Index v1（§2〜§4 映像）の項目ごとの取得状況</h2><div class="scroll"><table><tr><th>節</th><th>項目</th><th>MP4Box.js 2.6.0</th><th>Mediabunny 1.64.0</th></tr>';
+    for (const row of r.fieldTable) h += '<tr><td>' + esc(row.section) + '</td><td>' + esc(row.field) + '</td><td>' + st(row.mp4box) + '</td><td>' + st(row.mediabunny) + '</td></tr>';
+    h += '</table></div>';
+  }
+  if (r.referenceComparison) {
+    h += '<h2>基準動画（Step B の記録）との比較</h2><p><small>' + esc(r.referenceComparison.note) + '</small></p><table><tr><th>項目</th><th>記録</th><th>試作（MP4Box＋直接読取）</th><th>Mediabunny</th></tr>';
+    for (const x of r.referenceComparison.rows) h += '<tr><td>' + esc(x.item) + '</td><td class="num">' + esc(x.expected) + '</td><td class="num">' + mark(x.trial, x.trialMatches) + '</td><td class="num">' + mark(x.mediabunny, x.mediabunnyMatches) + '</td></tr>';
+    h += '</table>';
+  }
+  if (r.headerComparison) {
+    h += '<h2>直接読み取り（BigInt）と MP4Box.js の照合</h2><table><tr><th>項目</th><th>直接読み取り</th><th>MP4Box.js</th><th>結果</th></tr>';
+    for (const x of r.headerComparison) h += '<tr><td>' + esc(x.field) + '</td><td class="num">' + esc(x.direct) + '</td><td class="num">' + esc(x.mp4box) + '</td><td>' + (x.equal ? '<span class="ok">一致</span>' : '<span class="ng">違い</span>') + '</td></tr>';
+    const ec = r.elstComparison;
+    if (ec) h += '<tr><td>elst</td><td colspan="2">' + esc(ec.bothAbsent ? '両方とも無し' : JSON.stringify(r.mp4box.track.elst)) + '</td><td>' + (ec.equal ? '<span class="ok">一致</span>' : '<span class="ng">違い: ' + esc(ec.differences.join(' / ')) + '</span>') + '</td></tr>';
+    h += '</table>';
+  }
+  if (r.color) {
+    const c = r.color;
+    h += '<h2>色とビット深度（colr と SPS を別々に記録）</h2><table><tr><th>項目</th><th>colr (nclx)</th><th>SPS VUI</th><th>試作の colorMetadata</th><th>Mediabunny getColorSpace()</th></tr>';
+    const mbc = r.mediabunny && r.mediabunny.colorSpace;
+    for (const k of ['primaries', 'transfer', 'matrix', 'range']) {
+      const mv = mbc ? (k === 'range' ? (mbc.fullRange === null ? null : (mbc.fullRange ? 'full' : 'limited')) : mbc[k]) : null;
+      const conf = c.conflicts.some(x => x.field === k);
+      h += '<tr><td>' + k + '</td><td>' + esc(c.colrNclx ? c.colrNclx[k] : 'なし') + '</td><td>' + esc(c.spsColor[k] === null ? '書かれていない' : c.spsColor[k]) + '</td><td>' + (conf ? '<span class="wa">unknown（食い違い）</span>' : esc(c.colorMetadata[k])) + '</td><td>' + esc(mv) + '</td></tr>';
+    }
+    h += '<tr><td>bitDepth</td><td colspan="4">' + esc((c.bitDepth.luma === null ? 'unknown' : c.bitDepth.luma + ' ビット') + '（' + c.bitDepth.source + '）: ' + c.bitDepth.basis) + '</td></tr>';
+    h += '</table>' + (c.notes.length ? '<p><small>' + c.notes.map(esc).join('<br>') + '</small></p>' : '');
+  }
+  if (r.trialIndex) {
+    const t = r.trialIndex;
+    h += '<h2>試作 Media Index（映像）</h2><p>状態: <b>' + esc(t.status) + '</b>' + (t.unsupported ? ' — ' + esc(t.unsupported.reason + ' ' + (t.unsupported.details || []).join(' / ')) : '') + '</p>';
+    if (t.status === 'built') {
+      h += '<pre>' + esc(JSON.stringify({ header: t.header, presentationSegments: t.presentationSegments, checks: t.checks, lastSampleDuration: t.lastSampleDuration, warnings: t.warnings }, null, 1)) + '</pre>';
+      const S = t.samples, lim = Math.min(S.length, 1000), P = r.mediabunny && r.mediabunny.packets;
+      h += '<details><summary>全サンプル表（復号順・' + S.length + ' 行' + (S.length > lim ? '、画面には先頭 ' + lim + ' 行。JSON には全行' : '') + '）</summary><div class="scroll"><table><tr><th>復号順</th><th>表示順</th><th>dts</th><th>pts</th><th>duration</th><th>sync</th><th>normalizedPtsUs</th><th>MB timestamp(s)</th><th>MB type</th></tr>';
+      for (let i = 0; i < lim; i++) { const s = S[i], p = P && P[i]; h += '<tr><td class="num">' + s.decodeOrderIndex + '</td><td class="num">' + esc(s.displayOrderIndex) + '</td><td class="num">' + s.dtsTicks + '</td><td class="num">' + s.ptsTicks + '</td><td class="num">' + s.durationTicks + '</td><td>' + (s.isSyncSample ? 'key' : '') + '</td><td class="num">' + esc(s.normalizedPtsUs) + '</td><td class="num">' + esc(p ? p.timestamp : null) + '</td><td>' + esc(p ? p.type : null) + '</td></tr>'; }
+      h += '</table></div></details>';
+    }
+  }
+  if (r.errors && r.errors.length) h += '<h2>エラー</h2><pre>' + esc(JSON.stringify(r.errors, null, 1)) + '</pre>';
+  if (r.mp4box && r.mp4box.warnings && r.mp4box.warnings.length) h += '<details><summary>MP4Box.js の警告（' + r.mp4box.warnings.length + '）</summary><pre>' + esc(r.mp4box.warnings.join('\n')) + '</pre></details>';
+  h += '<p><small>処理時間(ms): ' + esc(JSON.stringify(r.timingsMs)) + '</small></p>';
+  $('details').innerHTML = h;
+}
+function st(x) { const cls = x.status === '取得できた' ? 'ok' : x.status === '不明' ? 'wa' : 'ng'; return '<span class="' + cls + '">' + esc(x.status) + '</span><br><small>' + esc(x.evidence) + '</small>'; }
+function mark(v, m) { if (v === null || v === undefined) return '-'; return esc(v) + ' ' + (m === true ? '<span class="ok">同じ</span>' : m === false ? '<span class="wa">違い</span>' : ''); }
+
+function reportJson() {
+  if (!lastReport) return null;
+  lastReport.device = selectedDevice();
+  lastReport.exportedAt = new Date().toISOString();
+  return JSON.stringify(lastReport, null, 1);
+}
+$('saveJson').addEventListener('click', () => {
+  const j = reportJson(); if (!j) return;
+  const url = URL.createObjectURL(new Blob([j], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = 'media-index-probe-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+});
+$('copyJson').addEventListener('click', async () => {
+  const j = reportJson(); if (!j) return;
+  let ok = false;
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(j); ok = true; } } catch (e) { ok = false; }
+  if (!ok) { const ta = document.createElement('textarea'); ta.value = j; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '-1000px'; document.body.appendChild(ta); ta.select(); try { ok = document.execCommand('copy'); } catch (e) { ok = false; } ta.remove(); }
+  $('copyMsg').textContent = ok ? 'コピーしました' : 'コピーできませんでした（「JSONを保存」を使ってください）';
+});
+$('release').addEventListener('click', () => { releaseAll('button'); setStatus('読み込んだデータを解放しました。'); });
+$('file').addEventListener('change', onFile);
+addEventListener('pagehide', () => releaseAll('pagehide'));
+globalThis.__mipPage = { getReport: () => lastReport, reportJson };
+loadLibs();
+</script>
+</body>
+</html>
