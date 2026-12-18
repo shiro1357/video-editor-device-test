@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src blob:; connect-src 'none'; font-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>VS-01e-1 動画の保存庫の試験（音なし）</title>
+<link rel="stylesheet" href="./media-store/probe-page.css">
+<script type="module" src="./media-store/probe-page.js"></script>
+</head>
+<body>
+<header>
+  <h1>動画の保存庫の試験（VS-01e-1・音なし）</h1>
+  <div class="notice" id="notice">
+    <p><strong>注意:</strong> 画面が黒くなる・固まる・ページが勝手に再読み込みされる・エラーが出るなどの異常があれば、<strong>ページを閉じて、再試行せずに報告</strong>してください。</p>
+    <p>このページは、動画を<strong>この端末の中（ブラウザーの私的な保存場所）</strong>にコピーして置き、置いた動画を再生できるかを試します。動画は外部へ送信しません。音は出しません。ホーム画面に追加せず、<strong>通常の Safari / Chrome</strong>で開いてください。</p>
+    <p>ブラウザーが「しばらく使われていないサイトの保存データ」を消すことがあります（Safari は 7 日間使わないと消すことがあります）。ここに置いた動画は、元のファイルの代わりにはなりません。<strong>試験が終わったら、一覧の「削除」で消してください。</strong></p>
+  </div>
+  <p id="moduleStatus" class="muted">部品を読み込み中…</p>
+  <p id="supportText" class="muted"></p>
+</header>
+
+<main>
+<section>
+  <h2>1. 端末を選ぶ</h2>
+  <div class="choices" role="radiogroup" aria-label="端末">
+    <label class="choice"><input type="radio" name="device" value="windows-pc"> Windows PC</label>
+    <label class="choice"><input type="radio" name="device" value="ipad-10th"> iPad 第10世代</label>
+    <label class="choice"><input type="radio" name="device" value="ipad-a16"> iPad A16</label>
+  </div>
+  <p class="muted">自動では推測しません。必ず選んでください。</p>
+</section>
+
+<section>
+  <h2>2. 動画を選んで、保存庫に取り込む</h2>
+  <p class="muted">基準動画（7.6 MB）と、手持ちの大きめの動画（できれば 500 MB 以上）を、1 本ずつ試してください。取り込みは数 MB ずつ読んで書くので、動画全体をメモリーに載せません。</p>
+  <div class="row">
+    <label class="btn file-btn" id="fileLabel"><input type="file" id="fileInput" accept="video/*" disabled> 動画を選ぶ</label>
+    <button type="button" class="btn" id="importBtn" disabled>取り込む</button>
+    <button type="button" class="btn" id="abortBtn" disabled>中止</button>
+  </div>
+  <p id="fileInfo" class="muted">端末を選んでから、動画を選んでください。</p>
+  <progress id="importBar" max="1" value="0" aria-label="取り込みの進み具合"></progress>
+  <p id="importState" class="state">まだ取り込んでいません。</p>
+  <div id="importReason" class="reason" hidden></div>
+  <table class="info">
+    <tr><th>進み具合</th><td id="progText">-</td></tr>
+    <tr><th>結果</th><td id="importResult">-</td></tr>
+    <tr><th>メモリー（Chrome だけ）</th><td id="memText">-</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>3. 保存した動画の一覧</h2>
+  <p id="startupText" class="muted">起動時の確認: -</p>
+  <div id="storeList" class="store-list" aria-live="polite"></div>
+  <p class="muted"><strong>開き直しの確認:</strong> 動画を 1 本取り込んだら、①このページ（タブ）をいったん閉じる → ②同じ場所からページを開き直す → ③端末を選び直し、一覧に動画が残っているか見る → ④「再生用に開く」で再生できるか見る。（残っていなければ、そのこと自体が試験の結果です。そのまま「JSONを保存」してください。）</p>
+</section>
+
+<section>
+  <h2>4. 保存した動画を開いて測る</h2>
+  <p class="muted">「再生用に開く」を押すと、保存庫の動画を <code>&lt;video&gt;</code>（音なし）に表示して、最初のコマが出るまでの時間・シーク（25%・50%・75%・先頭へ、3 回ずつ）・5 秒再生で受け取ったコマ数を測ります。終わるまで 1 分近くかかることがあります。</p>
+  <div id="videoBox" class="video-box" aria-label="映像"></div>
+  <div class="row">
+    <button type="button" class="btn" id="closeVideoBtn" disabled>閉じる（測定を止める）</button>
+  </div>
+  <p id="openState" class="state">まだ開いていません。</p>
+  <div id="openReason" class="reason" hidden></div>
+  <table class="info">
+    <tr><th>動画の情報</th><td id="videoInfo">-</td></tr>
+    <tr><th>最初のコマまで</th><td id="firstFrameText">-</td></tr>
+    <tr><th>シーク</th><td id="seekText">-</td></tr>
+    <tr><th>5 秒再生</th><td id="playText">-</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>5. 保存の状態</h2>
+  <div class="row">
+    <button type="button" class="btn" id="persistBtn">保存の許可を求める（persist）</button>
+    <button type="button" class="btn" id="refreshBtn">使用量を更新</button>
+  </div>
+  <table class="info">
+    <tr><th>persist() の結果</th><td id="persistResult">まだ押していません</td></tr>
+    <tr><th>persisted()</th><td id="persistedText">-</td></tr>
+    <tr><th>使用量・上限（estimate）</th><td id="estimateText">-</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>6. 記録</h2>
+  <div class="row">
+    <button type="button" class="btn" id="saveBtn">JSONを保存</button>
+    <button type="button" class="btn" id="copyBtn">JSONをコピー</button>
+  </div>
+  <p id="copyStatus" class="muted"></p>
+  <textarea id="copyArea" readonly hidden aria-label="記録（JSON）"></textarea>
+  <p class="muted">記録には、動画の中身・ファイル名・パス・SHA-256 の全体を入れていません（保存した動画の ID・サイズ・日時と、測った時間・コマ数だけ）。</p>
+  <p id="resText" class="muted">残っている資源: -</p>
+</section>
+</main>
+</body>
+</html>
