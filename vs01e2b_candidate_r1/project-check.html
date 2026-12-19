@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src blob:; connect-src 'none'; font-src 'none'; object-src 'none'; frame-src 'self'; worker-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>VS-01e-2b 編集データの保存と読み込みの確認（音なし）</title>
+<link rel="stylesheet" href="./project-check/check-page.css">
+<script type="module" src="./project-check/check-page.js"></script>
+</head>
+<body>
+<header>
+  <h1>編集データの保存と読み込みの確認（VS-01e-2b・音なし）</h1>
+  <div class="notice" id="notice">
+    <p><strong>注意:</strong> 画面が黒くなる・固まる・エラーが出るなどの異常があれば、<strong>ページを閉じて、再試行せずに報告</strong>してください。</p>
+    <p>このページは音を出しません（音声は省いています）。<strong>色の正確さは、このページでは確かめていません。</strong>動画も保存データも、この端末の中だけに置き、外部へは送りません。保存は「保存」ボタンを押したときだけで、自動では保存しません。保存の枠は 1 つで、保存すると上書きされます。</p>
+  </div>
+  <p id="moduleStatus" class="muted">部品を読み込み中…</p>
+</header>
+
+<main>
+<section>
+  <h2>1. 端末を選ぶ</h2>
+  <div class="choices" role="radiogroup" aria-label="端末">
+    <label class="choice"><input type="radio" name="device" value="windows-pc"> Windows PC</label>
+    <label class="choice"><input type="radio" name="device" value="ipad-10th"> iPad 第10世代</label>
+    <label class="choice"><input type="radio" name="device" value="ipad-a16"> iPad A16</label>
+  </div>
+  <p class="muted">自動では推測しません。動画を選ぶ前に選んでください（ページを開いたときの自動の読み込みは、選ばなくても行います）。</p>
+</section>
+
+<section>
+  <h2>2. 動画を選ぶ（H.264 の MP4）</h2>
+  <p class="muted"><strong>おすすめ:</strong> 保存庫（この端末の中の動画置き場）にある動画を選びます。保存庫に入れるには <a href="./media-store-probe.html">動画の保存庫の試験ページ</a> を使います。</p>
+  <ul id="storeList" class="store-list"></ul>
+  <div class="row">
+    <button type="button" class="btn" id="refreshBtn">一覧を更新</button>
+    <label class="btn file-btn" id="fileLabel"><input type="file" id="fileInput" accept="video/mp4,.mp4" disabled> ファイルを直接選ぶ</label>
+    <button type="button" class="btn" id="closeBtn" disabled>閉じる</button>
+  </div>
+  <p class="muted">ファイルを直接選ぶと、動画全体を読んで確認印（SHA-256）を計算するので、大きな動画では時間がかかります。この方法で開いた動画は「保存」できません（保存庫の id が無いため）。</p>
+  <p id="state" class="state">端末を選んでから、動画を選んでください。</p>
+  <div id="reason" class="reason" hidden></div>
+  <div id="colorWarning" class="warning" hidden></div>
+  <p id="audioNote" class="muted" hidden></p>
+</section>
+
+<section>
+  <div id="videoBox" class="video-box" aria-label="映像"></div>
+  <div class="row">
+    <button type="button" class="btn" id="playBtn" disabled>▶ 再生</button>
+    <button type="button" class="btn" id="pauseBtn" disabled>■ 停止</button>
+  </div>
+</section>
+
+<section>
+  <h2>3. タイムライン</h2>
+  <p class="muted">指で動かすと映像が追いかけます。拡大・縮小は 2 本指です。保存すると、いまのコマと拡大率も一緒に保存します。（枠の中の「映像は付いていません」は単体版の説明です。このページでは映像とつながっています。）</p>
+  <iframe id="timelineFrame" class="timeline-frame" src="./timeline/timeline_only.html" title="タイムライン" scrolling="no"></iframe>
+  <p id="timelineStatus" class="muted">タイムラインを読み込み中…</p>
+</section>
+
+<section>
+  <h2>4. 保存と読み込み</h2>
+  <div class="row">
+    <button type="button" class="btn" id="saveDataBtn" disabled>保存</button>
+    <button type="button" class="btn" id="loadBtn">保存データを読み込む</button>
+    <button type="button" class="btn danger" id="clearBtn">保存データを消す</button>
+  </div>
+  <div id="clearConfirm" class="confirm" hidden>
+    <p><strong>保存データを消します。</strong>消すと元に戻せません（動画は消えません）。</p>
+    <div class="row">
+      <button type="button" class="btn danger" id="clearYesBtn">消す</button>
+      <button type="button" class="btn" id="clearNoBtn">やめる</button>
+    </div>
+  </div>
+  <p id="saveNote" class="muted">保存するには、保存庫の動画を開いてください。</p>
+  <div id="restoreReason" class="reason" hidden></div>
+  <div id="restoreOk" class="ok" hidden></div>
+  <table class="info">
+    <tr><th>保存データ</th><td id="slotText">確認中…</td></tr>
+    <tr><th>最後の保存</th><td id="saveText">-</td></tr>
+    <tr><th>最後の読み込み</th><td id="loadText">-</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>5. いまの様子</h2>
+  <table class="info">
+    <tr><th>タイムラインのコマ</th><td id="tlText">-</td></tr>
+    <tr><th>拡大率</th><td id="pxText">-</td></tr>
+    <tr><th>実際に出たコマ</th><td id="actText">-</td></tr>
+    <tr><th>分類</th><td id="clsText">-</td></tr>
+    <tr><th>状態</th><td id="opText">-</td></tr>
+    <tr><th>時刻表づくり</th><td id="indexText">-</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>6. 記録</h2>
+  <div class="row">
+    <button type="button" class="btn" id="saveBtn">JSONを保存</button>
+    <button type="button" class="btn" id="copyBtn">JSONをコピー</button>
+  </div>
+  <p id="copyStatus" class="muted"></p>
+  <textarea id="copyArea" readonly hidden aria-label="記録（JSON）"></textarea>
+  <p class="muted">記録には、動画の中身・ファイル名・パス・確認印（SHA-256）の全文・編集データの全文・時刻表の全文を入れていません。</p>
+  <p id="resText" class="muted">残っている資源: -</p>
+</section>
+</main>
+</body>
+</html>
