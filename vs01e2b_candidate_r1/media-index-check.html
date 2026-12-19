@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'none'; connect-src 'none'; font-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>VS-01e-2a 大きな動画の時刻表づくりの確認</title>
+<link rel="stylesheet" href="./media-store/probe-page.css">
+<script type="module" src="./media-index-check/check-page.js"></script>
+</head>
+<body>
+<header>
+  <h1>大きな動画の時刻表づくりの確認（VS-01e-2a）</h1>
+  <div class="notice">
+    <p><strong>注意:</strong> 画面が固まる・ページが勝手に再読み込みされる・エラーが出るなどの異常があれば、<strong>ページを閉じて、再試行せずに報告</strong>してください。</p>
+    <p>このページは、保存庫（この端末の中）の動画、または選んだファイルから、<strong>ファイル全体を読まずに</strong>先頭の ftyp と moov（動画の目次）だけを読んで、時刻表を作れるかを試します。取り込み・削除はしません。動画は外部へ送信しません。</p>
+    <p>HEVC など H.264 以外の動画は、「H.264 形式ではない」と速やかに断られれば正常です。</p>
+  </div>
+  <p id="moduleStatus" class="muted">部品を読み込み中…</p>
+  <p id="supportText" class="muted"></p>
+</header>
+<main>
+<section>
+  <h2>1. 端末を選ぶ</h2>
+  <div class="choices" role="radiogroup" aria-label="端末">
+    <label class="choice"><input type="radio" name="device" value="ipad-10th"> iPad 第10世代</label>
+    <label class="choice"><input type="radio" name="device" value="ipad-a16"> iPad A16</label>
+    <label class="choice"><input type="radio" name="device" value="windows-pc"> Windows PC</label>
+    <label class="choice"><input type="radio" name="device" value="other"> その他</label>
+  </div>
+  <p class="muted">自動では推測しません。必ず選んでください。</p>
+</section>
+<section>
+  <h2>2. 保存庫の動画から作る</h2>
+  <p class="muted">動画の保存庫（動画の保存庫の試験ページで取り込んだもの）の一覧です。保存庫の印の SHA-256 をそのまま使うので、ファイル全体は読みません。</p>
+  <div class="row"><button type="button" class="btn" id="reloadBtn">一覧を更新</button></div>
+  <div id="storeList" class="store-list" aria-live="polite"></div>
+</section>
+<section>
+  <h2>3. ファイルを直接選んで作る</h2>
+  <p class="muted">この方法は保存庫の印が無いので、ファイル全体の SHA-256 を少しずつ読んで計算します（大きいと時間がかかります）。</p>
+  <div class="row">
+    <label class="btn file-btn" id="fileLabel"><input type="file" id="fileInput" accept="video/*,.mp4" disabled> ファイルを選ぶ</label>
+    <button type="button" class="btn" id="buildFileBtn" disabled>時刻表を作る</button>
+  </div>
+  <p id="fileInfo" class="muted">端末を選んでから、ファイルを選んでください。</p>
+</section>
+<section>
+  <h2>4. 結果</h2>
+  <p id="runState" class="state">まだ作っていません。</p>
+  <div id="runReason" class="reason" hidden></div>
+  <table class="info">
+    <tr><th>結果</th><td id="rOutcome">-</td></tr>
+    <tr><th>コーデック・コマ数・長さ・fps</th><td id="rVideo">-</td></tr>
+    <tr><th>moov の大きさ・位置</th><td id="rMoov">-</td></tr>
+    <tr><th>読んだ量・回数</th><td id="rRead">-</td></tr>
+    <tr><th>かかった時間</th><td id="rTime">-</td></tr>
+    <tr><th>メモリー（Chrome だけ）</th><td id="rMem">-</td></tr>
+  </table>
+</section>
+<section>
+  <h2>5. 記録</h2>
+  <div class="row">
+    <button type="button" class="btn" id="saveBtn">JSONを保存</button>
+    <button type="button" class="btn" id="copyBtn">JSONをコピー</button>
+  </div>
+  <p id="copyStatus" class="muted"></p>
+  <textarea id="copyArea" readonly hidden aria-label="記録（JSON）"></textarea>
+  <p class="muted">記録には、ファイル名・パス・SHA-256・時刻表の全文・動画の中身を入れていません（保存庫の ID・大きさ・コーデック・コマ数・長さ・読んだ量・時間・成功か断られたかのコードだけ）。</p>
+</section>
+</main>
+</body>
+</html>
