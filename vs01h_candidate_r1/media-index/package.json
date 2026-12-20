@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Node でこのフォルダーの .js を ES Modules として読むための設定だけ。依存パッケージは無い。"
+}
