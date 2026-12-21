@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'none'; connect-src 'none'; font-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>VS-02b 複数クリップの再生と音の確認</title>
+<link rel="stylesheet" href="./playback-check/check-page.css">
+<script type="module" src="./playback-check/check-page.js"></script>
+</head>
+<body>
+<header>
+  <h1>複数クリップの再生と音の確認（VS-02b）</h1>
+  <div class="notice">
+    <p><strong>注意:</strong> 画面が黒くなる・固まる・エラーが出るなどの異常があれば、<strong>ページを閉じて、再試行せずに報告</strong>してください。</p>
+    <p><strong>音が出ます。</strong>音量を少し上げ、消音（サイレント）を切ってください。動画はこの端末の中だけで処理し、外部へは送りません。H.264 以外の動画（HEVC など）は再生しません。</p>
+    <p>音は Web Audio で隙間なく並べ、映像は canvas に描きます（<code>&lt;video&gt;</code> は使いません）。<strong>色の正確さ・画質は、このページでは確かめていません。</strong>合格・不合格は表示しません。</p>
+  </div>
+  <p id="moduleStatus" class="muted">部品を読み込み中…</p>
+</header>
+
+<main>
+<section>
+  <h2>1. 端末を選ぶ</h2>
+  <div class="choices" role="radiogroup" aria-label="端末">
+    <label class="choice"><input type="radio" name="device" value="ipad-10"> iPad 第10世代</label>
+    <label class="choice"><input type="radio" name="device" value="ipad-a16"> iPad A16</label>
+    <label class="choice"><input type="radio" name="device" value="windows"> Windows PC</label>
+    <label class="choice"><input type="radio" name="device" value="other"> その他</label>
+  </div>
+  <p class="muted">自動では推測しません。</p>
+</section>
+
+<section>
+  <h2>2. 動画を選ぶ（保存庫の H.264 の MP4・2〜5 本）</h2>
+  <p class="muted">保存庫（この端末の中の動画置き場）に入れるには <a href="./media-store-probe.html">動画の保存庫の試験ページ</a> を使います。各動画の「開始」「終わり」は秒で入れます（初期値 0〜5 秒）。</p>
+  <ul id="storeList" class="store-list"></ul>
+  <div class="row">
+    <button type="button" class="btn" id="refreshBtn">一覧を更新</button>
+    <button type="button" class="btn" id="prepareBtn" disabled>選んだ動画で準備する</button>
+    <button type="button" class="btn" id="sameBtn" disabled>同じ動画から 5 秒ずつ 3 クリップ</button>
+  </div>
+  <p class="muted">「同じ動画から 5 秒ずつ 3 クリップ」は、チェックした最初の 1 本から 0–5・10–15・20–25 秒を並べます（P-26 と同じ並び。25 秒以上の動画が要ります）。</p>
+  <p id="prepareStatus" class="state"></p>
+  <p id="reason" class="reason" hidden></p>
+</section>
+
+<section>
+  <h2>3. 再生</h2>
+  <div class="canvas-box"><canvas id="screen" width="16" height="9"></canvas></div>
+  <div class="row">
+    <button type="button" class="btn" id="playBtn" disabled>再生</button>
+    <button type="button" class="btn" id="pauseBtn" disabled>一時停止</button>
+    <button type="button" class="btn" id="backBtn" disabled>−1 秒</button>
+    <button type="button" class="btn" id="fwdBtn" disabled>＋1 秒</button>
+    <button type="button" class="btn" id="nextJunctionBtn" disabled>次のつなぎ目の 2 秒前へ</button>
+  </div>
+  <input type="range" id="slider" class="slider" min="0" max="1000" step="1" value="0" disabled aria-label="時刻">
+  <p><span id="timeText">0.000 秒</span>・<span id="clipText">クリップ —</span>・<span id="stateText" class="state">準備前</span></p>
+  <p id="junctionText" class="muted"></p>
+</section>
+
+<section>
+  <h2>4. 聞こえ方・ずれを選ぶ</h2>
+  <div id="junctionJudge"></div>
+  <h3>映像と音のずれ</h3>
+  <div class="choices" role="radiogroup" aria-label="映像と音のずれ">
+    <label class="choice"><input type="radio" name="sync" value="in-sync"> 合っている</label>
+    <label class="choice"><input type="radio" name="sync" value="audio-early"> 音が早い</label>
+    <label class="choice"><input type="radio" name="sync" value="audio-late"> 音が遅い</label>
+    <label class="choice"><input type="radio" name="sync" value="unknown"> 分からない</label>
+  </div>
+</section>
+
+<section>
+  <h2>5. 記録</h2>
+  <div class="row">
+    <button type="button" class="btn" id="saveBtn">JSON を保存</button>
+    <button type="button" class="btn" id="copyBtn">JSON をコピー</button>
+    <button type="button" class="btn" id="destroyBtn" disabled>片付ける（再生の部品を閉じる）</button>
+    <span id="copyStatus"></span>
+  </div>
+  <textarea id="copyArea" hidden readonly></textarea>
+  <p id="resourceText" class="muted"></p>
+</section>
+</main>
+</body>
+</html>

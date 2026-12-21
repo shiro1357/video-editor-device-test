@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'none'; connect-src 'none'; font-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>動画編集（開発中）入口</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="./pwa/icons/icon-192.png">
+<link rel="apple-touch-icon" href="./pwa/icons/apple-touch-icon-180.png">
+<meta name="theme-color" content="#1f3a5f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="動画編集">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="./pwa/index-page.css">
+<script type="module" src="./pwa/index-page.js"></script>
+</head>
+<body>
+<header>
+  <h1>動画編集（開発中）入口</h1>
+  <p class="muted">アプリ本体をこの端末に保存して、ネットが切れていても開けるようにする土台（VS-01f）です。動画・編集データには触りません。</p>
+  <p id="moduleStatus" class="muted">部品を読み込み中…</p>
+</header>
+
+<main>
+<section>
+  <h2>確認ページ</h2>
+  <ul class="links">
+    <li><a class="btn" href="./preview-check.html">映像プレビューの確認（VS-01c）</a></li>
+    <li><a class="btn" href="./timeline-preview-check.html">タイムラインと映像の接続の確認（VS-01d）</a></li>
+    <li><a class="btn" href="./media-store-probe.html">動画の保存庫の試験（VS-01e-1）</a></li>
+    <li><a class="btn" href="./project-check.html">編集データの保存と読み込みの確認（VS-01e-2b）</a></li>
+  </ul>
+</section>
+
+<section>
+  <h2>いまの状態</h2>
+  <table class="info">
+    <tr><th>接続</th><td id="connText">-</td></tr>
+    <tr><th>オフライン準備</th><td id="shellText">-</td></tr>
+    <tr><th>この画面の制御</th><td id="controlText">-</td></tr>
+    <tr><th>保存の許可（persist）</th><td id="persistResult">まだ押していません</td></tr>
+    <tr><th>persisted()</th><td id="persistedText">-</td></tr>
+    <tr><th>使用量・上限</th><td id="estimateText">-</td></tr>
+  </table>
+  <div id="updateBox" class="update" hidden>
+    <p><strong>新しい版があります。</strong>編集中に中身が入れ替わらないよう、切り替えるまではいまの版のままです。</p>
+    <button type="button" class="btn" id="applyBtn">切り替える（ページを読み直します）</button>
+  </div>
+  <div class="row">
+    <button type="button" class="btn" id="checkBtn">新しい版を確認する</button>
+    <button type="button" class="btn" id="persistBtn">保存の許可を求める（persist）</button>
+  </div>
+  <p id="checkText" class="muted"></p>
+</section>
+
+<section>
+  <h2>ネットが要る機能（オフラインでは使えません）</h2>
+  <p class="muted">名前だけの登録です（中身はまだありません）。接続は「オンラインと思われる」までしか分かりません。</p>
+  <ul id="featureList" class="features" aria-live="polite"></ul>
+</section>
+
+<section>
+  <h2>記録</h2>
+  <p class="muted">端末を選んでから保存してください（自動では推測しません）。</p>
+  <div class="choices" role="radiogroup" aria-label="端末">
+    <label class="choice"><input type="radio" name="device" value="windows-pc"> Windows PC</label>
+    <label class="choice"><input type="radio" name="device" value="ipad-10th"> iPad 第10世代</label>
+    <label class="choice"><input type="radio" name="device" value="ipad-a16"> iPad A16</label>
+  </div>
+  <div class="row">
+    <button type="button" class="btn" id="saveBtn">状態を保存</button>
+    <button type="button" class="btn" id="copyBtn">JSONをコピー</button>
+  </div>
+  <p id="saveStatus" class="muted"></p>
+  <textarea id="copyArea" readonly hidden aria-label="記録（JSON）"></textarea>
+  <p class="muted">記録には、端末・ブラウザー・準備の状態・persist の結果・ネットが要る機能の一覧だけが入ります（ファイル名・パス・URL は入りません）。</p>
+</section>
+</main>
+</body>
+</html>
