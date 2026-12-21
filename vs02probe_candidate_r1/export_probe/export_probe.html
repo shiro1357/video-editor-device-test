@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; media-src blob:; connect-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>書き出し調査ページ（VS-02-probe）</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--bd:#8888;--ok:#0a7a2f;--ng:#b3261e;--wa:#a35b00}
+@media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--ok:#5bd07f;--ng:#ff8a80;--wa:#ffb74d}}
+body{margin:0;padding:12px;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif}
+h1{font-size:20px;margin:4px 0 8px}h2{font-size:17px;margin:18px 0 6px;border-bottom:1px solid var(--bd)}
+button,.filebtn{font:inherit;font-size:16px;min-height:48px;min-width:48px;padding:10px 16px;margin:4px 6px 4px 0;border-radius:10px;border:1px solid var(--bd);background:#4a90e222;color:inherit;cursor:pointer;display:inline-flex;align-items:center;touch-action:manipulation}
+button:disabled{opacity:.45;cursor:not-allowed}
+.filebtn input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.opt label{display:inline-flex;align-items:center;min-height:48px;padding:0 14px;margin:4px 6px 4px 0;border:1px solid var(--bd);border-radius:10px;cursor:pointer}
+.opt input{width:22px;height:22px;margin-right:8px}
+table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0}th,td{border:1px solid var(--bd);padding:4px 6px;vertical-align:top;text-align:left;word-break:break-all}
+th{background:#8881}td.num{text-align:right;font-variant-numeric:tabular-nums}
+.ok{color:var(--ok);font-weight:bold}.ng{color:var(--ng);font-weight:bold}.wa{color:var(--wa);font-weight:bold}.mu{opacity:.75}
+#status{min-height:1.6em;font-weight:bold}.box{border:2px solid var(--bd);border-radius:12px;padding:8px 14px;margin:8px 0}
+pre{white-space:pre-wrap;word-break:break-all;font-size:12px;border:1px solid var(--bd);padding:8px;border-radius:8px;max-height:40vh;overflow:auto}
+small{opacity:.8}video{max-width:100%;max-height:200px;background:#000}
+</style>
+</head>
+<body>
+<h1>書き出し調査ページ <small>VS-02-probe / 調査用・製品コードではない</small></h1>
+<p><small>iPad の中で「H.264 の MP4 を書き出せるか」を測るページです。<strong>測った数字だけ</strong>を出し、合格・不合格は表示しません（判定は別の場で行います）。動画は端末の外へ送信しません（外部へ接続できない設定です）。メモリー使用量は Safari では測れないので、測っていません。</small></p>
+
+<h2>0. 端末を選ぶ</h2>
+<div class="opt" id="dev">
+<label><input type="radio" name="dev" value="ipad-a16">iPad A16</label>
+<label><input type="radio" name="dev" value="ipad-10">iPad 第10世代</label>
+<label><input type="radio" name="dev" value="windows">Windows PC</label>
+</div>
+<div class="opt" id="winBox" hidden>
+<p class="wa">Windows の PC では B・C を実行できません（プロジェクトの GPU に関する注意のため。A の問い合わせだけ実行できます）。</p>
+<label><input type="checkbox" id="winAck">それでも B・C を実行する（既定は無効。通常は押さない）</label>
+</div>
+<div id="status">準備しています…</div>
+
+<h2>A. 対応の問い合わせ（重い処理なし）</h2>
+<button id="runA" type="button" disabled>A を実行</button>
+<div id="aOut"></div>
+
+<h2>B. 書き出しの速さ</h2>
+<p><small>選んだ H.264 の MP4（音声あり）を、1920×1080・30fps・H.264 約 8 Mbps・AAC ステレオ 48 kHz で再エンコードし、OPFS のファイルへ書きます。クリップの切り替えや変形は入れていません。測るのは「デコード＋エンコード＋まとめる」の速さです。入力が 1920×1080・30fps 以外のときは、画角・コマ間隔は変換しません（入力の大きさ・コマ数を記録します）。</small></p>
+<label class="filebtn" id="fileLabel">動画ファイルを選ぶ<input type="file" id="file" accept="video/mp4,.mp4,.m4v,.mov"></label> <span id="fileInfo" class="mu"></span>
+<div class="opt">
+<label><input type="radio" name="n" value="1" checked>N=1（1 回）</label>
+<label><input type="radio" name="n" value="5">N=5（5 回つなぐ）</label>
+</div>
+<div class="opt">
+<label><input type="radio" name="hw" value="prefer-hardware" checked>ハードウェア優先</label>
+<label><input type="radio" name="hw" value="prefer-software">ソフトウェア優先</label>
+<label><input type="checkbox" id="noAudio">音声を含めない（切り分け用）</label>
+</div>
+<button id="runB" type="button" disabled>B を実行</button>
+<button id="cancel" type="button" disabled>中止</button>
+<div id="progress" class="mu"></div>
+<div id="bOut"></div>
+<div id="vOut"></div>
+
+<h2>C. 画面を消したときの動き</h2>
+<p><small>B を N=5 で実行し、1 秒ごとの進み具合と画面の切り替えを記録します。実行中だけ画面を消さない設定（wakeLock）を取ります。</small></p>
+<div class="box">
+<strong>手順</strong>
+<ol>
+<li>動画を選び、下の「C を実行（N=5）」を押す。</li>
+<li>始まったら、<strong>画面をロック</strong>（電源ボタン）して<strong>15 秒</strong>待ってから戻る。</li>
+<li>続けて、<strong>別のアプリへ移って</strong> <strong>15 秒</strong>待ってから戻る。</li>
+<li>終わるまで待つ（途中で終わっていたら、そのまま結果を見る）。</li>
+</ol>
+</div>
+<button id="runC" type="button" disabled>C を実行（N=5）</button>
+<div id="cOut"></div>
+
+<h2>D. 保存</h2>
+<p><small>B または C の出力を取り出します。結果は「実際に端末のファイルに入ったか」を自分で確かめて、下の「できた／できなかった」を押してください。</small></p>
+<button id="dDl" type="button" disabled>① ダウンロード（a download）</button>
+<button id="dSh" type="button" disabled>② 共有（navigator.share）</button>
+<button id="dOp" type="button" disabled>③ OPFS に保存済みか確認</button>
+<button id="dRm" type="button" disabled>OPFS の出力を削除</button>
+<div id="dOut"></div>
+<div id="dAsk"></div>
+
+<h2>結果の JSON</h2>
+<button id="saveJson" type="button">JSONを保存</button>
+<button id="copyJson" type="button">JSONをコピー</button>
+<span id="copyMsg"></span>
+<pre id="jsonView">（まだありません）</pre>
+
+<!-- 計算の本体（DOM・WebCodecs を使わない部分）。Node のテストがこの script 要素を取り出して実行する。 -->
+<script id="ep-core">
+'use strict';
+(function (G) {
+const FORMAT = 'vs02-export-probe/1';
+const TOOL = { name: 'export_probe', version: '0.1.0' };
+const DEVICES = ['ipad-a16', 'ipad-10', 'windows'];
+const PRIVACY_NOTE = '入力・出力の動画のファイル名・パス・SHA-256・動画の中身は記録していない。端末名は利用者が選んだ値。メモリー使用量は測っていない。';
+const DENY_KEYS = new Set(['filename', 'fileName', 'name', 'path', 'file', 'sha256', 'fullPath', 'href', 'url']);
+
+/** B・C を実行してよいか（端末を選んでいること。Windows は確認チェックがあるときだけ）。 */
+function canRunHeavy(device, windowsAck) {
+  if (!DEVICES.includes(device)) return { ok: false, reason: 'device-not-selected' };
+  if (device === 'windows' && windowsAck !== true) return { ok: false, reason: 'windows-blocked' };
+  return { ok: true, reason: null };
+}
+
+/** 文字列からパス・ファイル名らしいものを消す。 */
+function scrub(s) {
+  let t = String(s);
+  t = t.replace(/[A-Za-z]:\\[^\s"'<>|]*/g, '[path]');
+  t = t.replace(/(?<![\w.:])\/(?:Users|home|private|var|tmp|Volumes|storage|mnt|root)\/[^\s"'<>|]*/g, '[path]');
+  t = t.replace(/[^\s\\/"'<>|:*?]+\.(?:mp4|mov|m4v|mkv|webm|aac|m4a|json|wav)\b/gi, '[file]');
+  return t.length > 300 ? t.slice(0, 300) + '…' : t;
+}
+
+/** JSON に入れる前の掃除（禁止キーの除去・文字列の scrub・非有限数を null に）。 */
+function clean(v, depth) {
+  depth = depth || 0;
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'string') return scrub(v);
+  if (depth > 7) return null;
+  if (Array.isArray(v)) return v.slice(0, 3000).map(x => clean(x, depth + 1));
+  if (typeof v === 'object') {
+    const o = {};
+    for (const k of Object.keys(v)) { if (DENY_KEYS.has(k)) continue; const c = clean(v[k], depth + 1); o[k] = c; }
+    return o;
+  }
+  return null;
+}
+function errorInfo(e) {
+  if (!e) return null;
+  return { name: scrub(e.name || 'Error'), message: scrub(e.message || String(e)) };
+}
+
+// ---------- A: 問い合わせの一覧 ----------
+function buildVideoEncoderQueries() {
+  const out = [];
+  const hws = ['prefer-hardware', 'prefer-software'];
+  const add = (codec, label, w, h, fps, bitrate, avc) => {
+    for (const hw of hws) {
+      const config = { codec, width: w, height: h, framerate: fps, bitrate, hardwareAcceleration: hw };
+      if (avc) config.avc = { format: 'avc' };
+      out.push({ id: label + '/' + w + 'x' + h + '@' + fps + '/' + hw, api: 'VideoEncoder', config });
+    }
+  };
+  for (const prof of [{ n: 'avc1-High', p: '6400' }, { n: 'avc1-Main', p: '4d40' }]) {
+    for (const lv of [{ n: 'L4.0', h: '28' }, { n: 'L4.2', h: '2a' }, { n: 'L5.1', h: '33' }]) {
+      add('avc1.' + prof.p + lv.h, prof.n + '-' + lv.n, 1920, 1080, 30, 8000000, true);
+    }
+    for (const lv of [{ n: 'L4.2', h: '2a' }, { n: 'L5.1', h: '33' }]) add('avc1.' + prof.p + lv.h, prof.n + '-' + lv.n, 1920, 1080, 60, 12000000, true);
+    add('avc1.' + prof.p + '28', prof.n + '-L4.0', 1280, 720, 30, 4000000, true);
+    add('avc1.' + prof.p + '33', prof.n + '-L5.1', 3840, 2160, 30, 30000000, true);
+  }
+  add('hvc1.1.6.L120.90', 'hvc1', 1920, 1080, 30, 8000000, false);
+  add('hev1.1.6.L120.90', 'hev1', 1920, 1080, 30, 8000000, false);
+  return out;
+}
+function buildAudioQueries() {
+  const out = [];
+  for (const sr of [44100, 48000]) for (const ch of [2, 1]) {
+    out.push({ id: 'AudioEncoder/mp4a.40.2/' + ch + 'ch/' + sr, api: 'AudioEncoder', config: { codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: ch, bitrate: 128000 } });
+  }
+  out.push({ id: 'AudioDecoder/mp4a.40.2/2ch/48000', api: 'AudioDecoder', config: { codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2 } });
+  for (const hw of ['prefer-hardware', 'prefer-software']) {
+    out.push({ id: 'VideoDecoder/avc1.640028/1080p/' + hw, api: 'VideoDecoder', config: { codec: 'avc1.640028', codedWidth: 1920, codedHeight: 1080, hardwareAcceleration: hw } });
+  }
+  return out;
+}
+
+// ---------- B/C: 集計 ----------
+function throughput(frames, elapsedMs, mediaDurationSec) {
+  const ok = Number.isFinite(frames) && Number.isFinite(elapsedMs) && elapsedMs > 0;
+  const sec = ok ? elapsedMs / 1000 : null;
+  return {
+    frames: Number.isFinite(frames) ? frames : null,
+    elapsedMs: Number.isFinite(elapsedMs) ? elapsedMs : null,
+    framesPerSec: ok ? frames / sec : null,
+    realtimeRatio: ok && Number.isFinite(mediaDurationSec) && mediaDurationSec > 0 ? mediaDurationSec / sec : null
+  };
+}
+function frameMatch(inFrames, outFrames) {
+  if (!Number.isInteger(inFrames) || !Number.isInteger(outFrames)) return 'unknown';
+  return inFrames === outFrames ? 'match' : 'mismatch';
+}
+/** visibilitychange などの記録から「見えていなかった区間」を作る。events: [{tMs, state}] state は 'hidden'/'visible'。 */
+function hiddenSpans(events, endMs) {
+  const spans = []; let from = null;
+  for (const e of (events || [])) {
+    if (e.state === 'hidden' && from === null) from = e.tMs;
+    else if (e.state === 'visible' && from !== null) { spans.push({ fromMs: from, toMs: e.tMs }); from = null; }
+  }
+  if (from !== null) spans.push({ fromMs: from, toMs: Number.isFinite(endMs) ? Math.max(endMs, from) : from, open: true });
+  return spans;
+}
+/**
+ * 進みが止まっていた区間。samples: [{tMs, frames}]（時刻順）。
+ * コマ数が増えた最後の時刻から、次に増えた時刻（増えないまま終わったときは最後の記録）までが minStallMs 以上のとき区間にする。
+ * 記録そのものが途切れた（ページが止まっていた）時間も、コマ数が増えていないので区間に入る。
+ */
+function computeStalls(samples, opts) {
+  const minStallMs = opts && Number.isFinite(opts.minStallMs) ? opts.minStallMs : 2000;
+  const spans = (opts && opts.hidden) || [];
+  const s = (samples || []).filter(x => x && Number.isFinite(x.tMs) && Number.isFinite(x.frames));
+  const stalls = [];
+  if (s.length < 2) return { stalls, maxSampleGapMs: null, sampleCount: s.length };
+  let lastIncT = s[0].tMs, lastFrames = s[0].frames, maxGap = 0;
+  const push = (fromMs, toMs, frames, open) => {
+    if (toMs - fromMs >= minStallMs) {
+      stalls.push({ fromMs, toMs, durationMs: toMs - fromMs, framesAtStall: frames, open: !!open, overlapsHidden: spans.some(h => h.fromMs < toMs && (h.toMs > fromMs)) });
+    }
+  };
+  for (let i = 1; i < s.length; i++) {
+    maxGap = Math.max(maxGap, s[i].tMs - s[i - 1].tMs);
+    if (s[i].frames > lastFrames) { push(lastIncT, s[i].tMs, lastFrames, false); lastIncT = s[i].tMs; lastFrames = s[i].frames; }
+  }
+  const last = s[s.length - 1];
+  if (last.frames === lastFrames && last.tMs > lastIncT) push(lastIncT, last.tMs, lastFrames, true);
+  return { stalls, maxSampleGapMs: maxGap, sampleCount: s.length };
+}
+
+function buildReport(st) {
+  const rep = {
+    format: FORMAT, tool: TOOL, device: DEVICES.includes(st.device) ? st.device : null,
+    createdAt: st.createdAt || null, exportedAt: st.exportedAt || null,
+    privacyNote: PRIVACY_NOTE, env: clean(st.env || {}),
+    memory: { measurable: false, note: 'メモリー使用量は Safari では測れないので、測っていない（数字を推測で書かない）' },
+    support: clean(st.support || null), runs: clean(st.runs || []), saves: clean(st.saves || {}),
+    notes: ['合格・不合格は記録しない。判定は別の場で行う。', '使われたエンコーダーがハードウェアかソフトウェアかは API では分からない。要求した値と isConfigSupported の結果だけを記録している。']
+  };
+  return rep;
+}
+G.__epCore = { FORMAT, TOOL, DEVICES, PRIVACY_NOTE, canRunHeavy, scrub, clean, errorInfo, buildVideoEncoderQueries, buildAudioQueries, throughput, frameMatch, hiddenSpans, computeStalls, buildReport };
+})(globalThis);
+</script>
+
+<script type="module">
+'use strict';
+const C = globalThis.__epCore;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const state = { device: null, createdAt: new Date().toISOString(), support: null, runs: [], saves: {} };
+let mb = null, running = null, last = null; // last: 直近の出力 { kind, blob/file, opfsName, sizeBytes }
+let busyVerify = false;
+
+let stickyMsg = false;
+function setStatus(t, cls) { const e = $('status'); e.textContent = t; e.className = cls || ''; stickyMsg = /^[ABC]: /.test(t); }
+function env() {
+  const n = navigator;
+  return { userAgent: n.userAgent, platform: n.platform, language: n.language, hardwareConcurrency: n.hardwareConcurrency ?? null, deviceMemoryGB: n.deviceMemory ?? null, secureContext: globalThis.isSecureContext, screen: { w: screen.width, h: screen.height, dpr: devicePixelRatio } };
+}
+function selectedDevice() { const r = document.querySelector('input[name=dev]:checked'); return r ? r.value : null; }
+function gate() { return C.canRunHeavy(selectedDevice(), $('winAck').checked); }
+function refreshButtons() {
+  const dev = selectedDevice(); state.device = dev;
+  $('winBox').hidden = dev !== 'windows';
+  const g = gate(), hasFile = !!$('file').files[0], busy = !!running;
+  $('runA').disabled = busy || !mb;
+  $('runB').disabled = busy || !g.ok || !hasFile || !mb;
+  $('runC').disabled = busy || !g.ok || !hasFile || !mb;
+  $('cancel').disabled = !busy;
+  const have = !!(last && last.sizeBytes > 0);
+  $('dDl').disabled = !have; $('dSh').disabled = !have; $('dOp').disabled = !(last && last.kind === 'opfs'); $('dRm').disabled = !have && !(last && last.opfsName);
+  if (!g.ok && g.reason === 'windows-blocked') setStatus('Windows では B・C は実行できません（A だけ実行できます）。', 'wa');
+  else if (!g.ok && mb) setStatus('先に端末を選んでください。', 'wa');
+  else if (mb && !busy && !stickyMsg) setStatus('準備できました。', 'ok');
+  renderJson();
+}
+function buildNow() { state.env = env(); return C.buildReport({ ...state, exportedAt: new Date().toISOString() }); }
+function renderJson() { $('jsonView').textContent = JSON.stringify(buildNow(), null, 1); }
+
+// ---------- A ----------
+async function runA() {
+  $('runA').disabled = true; setStatus('A: 問い合わせ中…');
+  const rows = [];
+  const queries = [...C.buildVideoEncoderQueries(), ...C.buildAudioQueries()];
+  for (const q of queries) {
+    const row = { id: q.id, api: q.api, supported: null, error: null };
+    try {
+      const API = globalThis[q.api];
+      if (!API) { row.supported = false; row.error = { name: 'NoApi', message: q.api + ' が無い' }; }
+      else { const r = await API.isConfigSupported(q.config); row.supported = !!r.supported; }
+    } catch (e) { row.error = C.errorInfo(e); }
+    rows.push(row);
+  }
+  const others = { wakeLock: !!navigator.wakeLock, share: typeof navigator.share === 'function', canShare: typeof navigator.canShare === 'function', canShareFiles: null, webLocks: !!navigator.locks, opfs: { getDirectory: !!(navigator.storage && navigator.storage.getDirectory), createWritableApi: typeof FileSystemFileHandle !== 'undefined' && typeof FileSystemFileHandle.prototype.createWritable === 'function', createSyncAccessHandleApi: typeof FileSystemFileHandle !== 'undefined' && typeof FileSystemFileHandle.prototype.createSyncAccessHandle === 'function', createWritableWorks: null, error: null }, webLocksWorks: null };
+  try { if (navigator.canShare) others.canShareFiles = navigator.canShare({ files: [new File(['x'], 'probe.mp4', { type: 'video/mp4' })] }); } catch (e) { others.canShareFiles = { error: C.errorInfo(e) }; }
+  try {
+    const dir = await navigator.storage.getDirectory();
+    const h = await dir.getFileHandle('vs02-probe-a.tmp', { create: true });
+    const w = await h.createWritable(); await w.write(new Uint8Array([1, 2, 3, 4])); await w.close();
+    const f = await h.getFile(); others.opfs.createWritableWorks = f.size === 4;
+    await dir.removeEntry('vs02-probe-a.tmp');
+  } catch (e) { others.opfs.createWritableWorks = false; others.opfs.error = C.errorInfo(e); }
+  try { if (navigator.locks) others.webLocksWorks = await navigator.locks.request('vs02-probe', () => true); } catch (e) { others.webLocksWorks = { error: C.errorInfo(e) }; }
+  let mbInfo = null;
+  try { mbInfo = { canEncodeAvc: await mb.canEncodeVideo('avc', { width: 1920, height: 1080, bitrate: 8000000 }), canEncodeAac: await mb.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 128000 }) }; } catch (e) { mbInfo = { error: C.errorInfo(e) }; }
+  state.support = { ranAt: new Date().toISOString(), queries: rows, others, mediabunny: mbInfo };
+  let h = '<table><tr><th>問い合わせ</th><th>結果</th></tr>';
+  for (const r of rows) h += '<tr><td>' + esc(r.id) + '</td><td class="' + (r.supported ? 'ok' : r.error ? 'ng' : 'wa') + '">' + (r.error ? 'エラー: ' + esc(r.error.message) : r.supported ? 'supported' : 'unsupported') + '</td></tr>';
+  h += '</table><table><tr><th>そのほか</th><th>結果</th></tr>';
+  h += '<tr><td>wakeLock</td><td>' + others.wakeLock + '</td></tr><tr><td>share / canShare / canShare(files)</td><td>' + others.share + ' / ' + others.canShare + ' / ' + esc(JSON.stringify(others.canShareFiles)) + '</td></tr>';
+  h += '<tr><td>OPFS createWritable（API／実際に書けたか）</td><td>' + others.opfs.createWritableApi + ' / ' + others.opfs.createWritableWorks + '</td></tr><tr><td>Web Locks（API／実際に取れたか）</td><td>' + others.webLocks + ' / ' + esc(JSON.stringify(others.webLocksWorks)) + '</td></tr>';
+  h += '<tr><td>Mediabunny canEncode（avc／aac）</td><td>' + esc(JSON.stringify(mbInfo)) + '</td></tr></table>';
+  $('aOut').innerHTML = h; setStatus('A: 完了', 'ok'); refreshButtons();
+}
+
+// ---------- B / C ----------
+class Stop extends Error { constructor(code, msg) { super(msg || code); this.name = 'Stop'; this.code = code; } }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function removeOldOutputs() {
+  try { const dir = await navigator.storage.getDirectory(); for await (const [name] of dir.entries()) if (name.startsWith('vs02-export-probe-')) await dir.removeEntry(name); } catch (_) { /* 無ければ何もしない */ }
+}
+
+async function runExport(kind) {
+  const file = $('file').files[0]; if (!file) return;
+  const n = kind === 'C' ? 5 : Number((document.querySelector('input[name=n]:checked') || { value: 1 }).value);
+  const hw = (document.querySelector('input[name=hw]:checked') || { value: 'prefer-hardware' }).value;
+  const withAudio = !$('noAudio').checked;
+  const g = gate(); if (!g.ok) { setStatus('実行できません（' + g.reason + '）', 'wa'); return; }
+  const run = { kind, n, requestedHardwareAcceleration: hw, audioRequested: withAudio, startedAt: new Date().toISOString(), outcome: 'running', stopCode: null, errors: [], inputSizeBytes: file.size };
+  state.runs.push(run); last = null; $('vOut').innerHTML = ''; $('dOut').innerHTML = ''; $('dAsk').innerHTML = '';
+  const ctl = { cancelled: false }; running = ctl; refreshButtons();
+  const t0abs = performance.now(); const rel = () => performance.now() - t0abs;
+  const samples = [], vis = [], wl = { supported: !!navigator.wakeLock, requested: kind === 'C', acquired: false, releasedMidRun: false, releasedAtMs: null, error: null };
+  let sentinel = null, timer = null, framesSubmitted = 0;
+  const onVis = ev => { vis.push({ tMs: Math.round(rel()), event: ev.type, state: document.visibilityState }); };
+  const visTypes = ['visibilitychange', 'pagehide', 'pageshow', 'freeze', 'resume'];
+  for (const t of visTypes) (t === 'visibilitychange' ? document : window).addEventListener(t, onVis);
+  vis.push({ tMs: 0, event: 'start', state: document.visibilityState });
+  let input = null, vEnc = null, aEnc = null, output = null, writable = null, targetKind = 'opfs', opfsName = null, bufTarget = null;
+  const check = () => { if (ctl.cancelled) throw new Stop('CANCELLED', '利用者が中止した'); };
+  try {
+    setStatus(kind + ': 準備中…');
+    if (wl.requested && navigator.wakeLock) {
+      try { sentinel = await navigator.wakeLock.request('screen'); wl.acquired = true; sentinel.addEventListener('release', () => { if (!ctl.done) { wl.releasedMidRun = true; wl.releasedAtMs = Math.round(rel()); } }); } catch (e) { wl.error = C.errorInfo(e); }
+    }
+    // --- 入力 ---
+    input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
+    const vt = await input.getPrimaryVideoTrack(); if (!vt) throw new Stop('NO_VIDEO_TRACK', '映像トラックが無い');
+    const codec = await vt.getCodec();
+    if (codec !== 'avc') throw new Stop('NOT_H264', '入力が H.264 ではない（' + codec + '）');
+    const at = withAudio ? await input.getPrimaryAudioTrack() : null;
+    const inStats = await vt.computePacketStats();
+    const loopDur = await vt.computeDuration();
+    run.input = { codec, codedWidth: await vt.getCodedWidth(), codedHeight: await vt.getCodedHeight(), videoFrames: inStats.packetCount, durationSec: loopDur, averageFps: inStats.averagePacketRate ?? null, hasAudio: !!at, audioCodec: at ? await at.getCodec() : null, audioSampleRate: at ? await at.getSampleRate() : null, audioChannels: at ? await at.getNumberOfChannels() : null };
+    run.input.scaledToOutput = !(run.input.codedWidth === 1920 && run.input.codedHeight === 1080);
+    if (!Number.isFinite(loopDur) || loopDur <= 0 || !(inStats.packetCount > 0)) throw new Stop('BAD_INPUT', '長さまたはコマ数が取れない');
+    // --- エンコーダーの設定を先に確認（失敗したら止める。自動で別の設定を試さない） ---
+    const vcfg = { codec: 'avc1.640028', width: 1920, height: 1080, bitrate: 8000000, framerate: 30, hardwareAcceleration: hw, latencyMode: 'quality', bitrateMode: 'variable', avc: { format: 'avc' } };
+    const vsup = await VideoEncoder.isConfigSupported(vcfg);
+    run.videoEncoder = { requested: { codec: vcfg.codec, width: 1920, height: 1080, bitrate: 8000000, framerate: 30, hardwareAcceleration: hw }, isConfigSupported: !!vsup.supported, resolvedHardwareAcceleration: vsup.config && vsup.config.hardwareAcceleration || null, hardwareOrSoftware: '判別不可（API では分からない）', maxQueueSize: 0 };
+    if (!vsup.supported) throw new Stop('VIDEO_ENCODER_UNSUPPORTED', 'この設定の VideoEncoder は使えない');
+    const useAudio = !!(at && withAudio);
+    const asup = useAudio ? await mb.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 128000 }) : null;
+    run.audioEncoder = useAudio ? { requested: { codec: 'aac', channels: 2, sampleRate: 48000, bitrate: 128000 }, canEncode: !!asup } : { requested: null, canEncode: null };
+    if (useAudio && !asup) throw new Stop('AAC_ENCODER_UNSUPPORTED', 'AAC のエンコードが使えない');
+    run.audioIncluded = useAudio;
+    // --- 出力先 ---
+    await removeOldOutputs();
+    let target;
+    try {
+      const dir = await navigator.storage.getDirectory();
+      opfsName = 'vs02-export-probe-' + Date.now() + '.mp4';
+      const fh = await dir.getFileHandle(opfsName, { create: true });
+      writable = await fh.createWritable();
+      target = new mb.StreamTarget(writable);
+      run.outputTarget = 'opfs-stream';
+      last = { kind: 'opfs', opfsName, handle: fh };
+    } catch (e) {
+      targetKind = 'memory'; opfsName = null; writable = null; bufTarget = new mb.BufferTarget(); target = bufTarget; run.outputTarget = 'memory-buffer'; run.opfsError = C.errorInfo(e);
+      last = { kind: 'memory' };
+    }
+    output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: false }), target });
+    const vsrc = new mb.EncodedVideoPacketSource('avc');
+    output.addVideoTrack(vsrc, { frameRate: 30 });
+    const asrc = useAudio ? new mb.AudioSampleSource({ codec: 'aac', bitrate: 128000, numberOfChannels: 2, sampleRate: 48000 }) : null;
+    if (asrc) output.addAudioTrack(asrc);
+    await output.start();
+    // --- エンコーダー ---
+    let encErr = null, muxErr = null, outChunks = 0, inflight = 0, muxChain = Promise.resolve(), maxQ = 0;
+    vEnc = new VideoEncoder({
+      output: (chunk, meta) => {
+        outChunks++;
+        const pkt = mb.EncodedPacket.fromEncodedChunk(chunk);
+        inflight++;
+        muxChain = muxChain.then(() => vsrc.add(pkt, meta)).then(() => { inflight--; }, e => { inflight--; muxErr = muxErr || e; });
+      },
+      error: e => { encErr = encErr || e; }
+    });
+    vEnc.configure(vcfg);
+    const waitDequeue = () => new Promise(r => vEnc.addEventListener('dequeue', r, { once: true }));
+    // --- 1 秒ごとの記録 ---
+    const tStartAbs = performance.now();
+    timer = setInterval(() => { samples.push({ tMs: Math.round(performance.now() - tStartAbs), frames: framesSubmitted }); progressText(); }, 1000);
+    samples.push({ tMs: 0, frames: 0 });
+    const totalFrames = inStats.packetCount * n;
+    const progressText = () => { $('progress').textContent = kind + ': ' + framesSubmitted + ' / ' + totalFrames + ' コマ（' + ((performance.now() - tStartAbs) / 1000).toFixed(1) + ' 秒）'; };
+    // --- デコード→エンコード ---
+    const vsink = new mb.VideoSampleSink(vt);
+    const asink = useAudio ? new mb.AudioSampleSink(at) : null;
+    let fatal = null; const fail = e => { fatal = fatal || e; };
+    let audioSamples = 0;
+    for (let it = 0; it < n; it++) {
+      const offset = it * loopDur; let idx = 0;
+      const vTask = (async () => {
+        for await (const s of vsink.samples()) {
+          check(); if (fatal || encErr || muxErr) { s.close(); break; }
+          const f0 = s.toVideoFrame();
+          const f = new VideoFrame(f0, { timestamp: Math.round((s.timestamp + offset) * 1e6), duration: Math.round((s.duration > 0 ? s.duration : 1 / 30) * 1e6) });
+          f0.close(); s.close();
+          while (vEnc.encodeQueueSize >= 6 && !encErr && !fatal) { await waitDequeue(); }
+          while (inflight > 32 && !muxErr) await muxChain;
+          maxQ = Math.max(maxQ, vEnc.encodeQueueSize);
+          vEnc.encode(f, { keyFrame: idx === 0 || framesSubmitted % 60 === 0 });
+          f.close(); idx++; framesSubmitted++;
+        }
+      })().catch(fail);
+      const aTask = asink ? (async () => {
+        for await (const s of asink.samples()) {
+          check(); if (fatal || muxErr) { s.close(); break; }
+          if (s.timestamp >= loopDur) { s.close(); continue; }
+          s.setTimestamp(s.timestamp + offset);
+          await asrc.add(s); s.close(); audioSamples++;
+        }
+      })().catch(fail) : Promise.resolve();
+      await Promise.all([vTask, aTask]);
+      if (fatal) throw fatal; if (encErr) throw encErr; if (muxErr) throw muxErr; check();
+    }
+    await vEnc.flush(); await muxChain;
+    if (encErr) throw encErr; if (muxErr) throw muxErr;
+    const tEncDone = performance.now();
+    await output.finalize();
+    const tEnd = performance.now();
+    ctl.done = true;
+    samples.push({ tMs: Math.round(tEnd - tStartAbs), frames: framesSubmitted });
+    const mediaSec = loopDur * n;
+    run.counts = { inputFramesPerLoop: inStats.packetCount, expectedFrames: totalFrames, framesSubmitted, videoChunksOut: outChunks, audioSamplesIn: useAudio ? audioSamples : null };
+    run.timing = { decodeEncodeMs: Math.round(tEncDone - tStartAbs), totalMs: Math.round(tEnd - tStartAbs), mediaDurationSec: mediaSec, ...C.throughput(framesSubmitted, tEnd - tStartAbs, mediaSec) };
+    run.videoEncoder.maxQueueSize = maxQ;
+    run.outcome = 'finished';
+    // 出力ファイルの取り出し
+    if (targetKind === 'opfs') { last.file = await last.handle.getFile(); last.sizeBytes = last.file.size; }
+    else { last.file = new File([bufTarget.buffer], 'vs02-export-probe.mp4', { type: 'video/mp4' }); last.sizeBytes = last.file.size; }
+    run.outputSizeBytes = last.sizeBytes;
+    await verifyOutput(run, last.file, framesSubmitted);
+  } catch (e) {
+    run.outcome = e instanceof Stop ? (e.code === 'CANCELLED' ? 'cancelled' : 'stopped') : 'error';
+    run.stopCode = e instanceof Stop ? e.code : null;
+    run.errors.push(C.errorInfo(e));
+    if (!(e instanceof Stop)) run.errors.push({ name: 'note', message: '自動では再試行しない' });
+    try { if (output && output.state !== 'finalized') await output.cancel(); } catch (_) {}
+    try { if (writable) await writable.abort(); } catch (_) {}
+    if (last && last.kind === 'opfs' && !last.sizeBytes) last = null;
+  } finally {
+    ctl.done = true;
+    if (timer) clearInterval(timer);
+    for (const t of visTypes) (t === 'visibilitychange' ? document : window).removeEventListener(t, onVis);
+    try { if (vEnc && vEnc.state !== 'closed') vEnc.close(); } catch (_) {}
+    try { if (aEnc && aEnc.state !== 'closed') aEnc.close(); } catch (_) {}
+    try { if (input) input.dispose(); } catch (_) {}
+    if (sentinel) { try { await sentinel.release(); } catch (_) {} }
+    wl.releasedAtEnd = !!sentinel;
+    const endMs = Math.round(rel());
+    run.progressSamples = samples; run.visibilityEvents = vis; run.wakeLock = wl;
+    const hidden = C.hiddenSpans(vis.filter(v => v.event === 'visibilitychange').map(v => ({ tMs: v.tMs, state: v.state })), endMs);
+    run.hiddenSpans = hidden;
+    const st = C.computeStalls(samples, { minStallMs: 2000, hidden });
+    run.stalls = st.stalls; run.maxSampleGapMs = st.maxSampleGapMs;
+    running = null; $('progress').textContent = '';
+    renderRun(run); refreshButtons();
+    setStatus(kind + ': ' + (run.outcome === 'finished' ? '終了' : '止まった（' + run.outcome + (run.stopCode ? ' / ' + run.stopCode : '') + '）。自動では再試行しません。'), run.outcome === 'finished' ? 'ok' : 'ng');
+  }
+}
+
+async function verifyOutput(run, file, expectedFrames) {
+  const v = { readBack: null, video: null, audio: null, frameCount: { input: run.counts.expectedFrames, output: null, result: 'unknown' }, videoElement: null, errors: [] };
+  run.verify = v; let inp = null;
+  try {
+    inp = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
+    const vt = await inp.getPrimaryVideoTrack(), at = await inp.getPrimaryAudioTrack();
+    if (vt) {
+      const st = await vt.computePacketStats();
+      v.video = { codec: await vt.getCodec(), codecString: await vt.getCodecParameterString?.().catch?.(() => null) ?? null, codedWidth: await vt.getCodedWidth(), codedHeight: await vt.getCodedHeight(), frames: st.packetCount, durationSec: await vt.computeDuration() };
+      v.frameCount.output = st.packetCount;
+    }
+    v.audio = at ? { codec: await at.getCodec(), sampleRate: await at.getSampleRate(), channels: await at.getNumberOfChannels(), durationSec: await at.computeDuration() } : null;
+    v.readBack = true;
+  } catch (e) { v.readBack = false; v.errors.push(C.errorInfo(e)); } finally { try { if (inp) inp.dispose(); } catch (_) {} }
+  v.frameCount.result = C.frameMatch(v.frameCount.input, v.frameCount.output);
+  v.videoElement = await tryVideoElement(file);
+}
+function tryVideoElement(file) {
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(file); const el = document.createElement('video');
+    el.muted = true; el.playsInline = true; el.preload = 'auto'; el.controls = true; el.src = url;
+    const r = { loadedMetadata: false, videoWidth: null, videoHeight: null, durationSec: null, playResolved: null, currentTimeAfterMs: null, advanced: null, error: null };
+    let done = false;
+    const fin = () => { if (done) return; done = true; r.durationSec = Number.isFinite(el.duration) ? el.duration : null; if (el.error) r.error = { code: el.error.code }; $('vOut').innerHTML = ''; $('vOut').appendChild(el); el.pause(); setTimeout(() => URL.revokeObjectURL(url), 5000); resolve(r); };
+    const timeout = setTimeout(() => { r.error = r.error || { code: 'timeout' }; fin(); }, 15000);
+    el.addEventListener('error', () => { clearTimeout(timeout); r.error = { code: el.error ? el.error.code : 'error' }; fin(); });
+    el.addEventListener('loadedmetadata', async () => {
+      r.loadedMetadata = true; r.videoWidth = el.videoWidth; r.videoHeight = el.videoHeight;
+      try { await el.play(); r.playResolved = true; await sleep(1000); r.currentTimeAfterMs = Math.round(el.currentTime * 1000); r.advanced = el.currentTime > 0.2; }
+      catch (e) { r.playResolved = false; r.error = C.errorInfo(e); }
+      clearTimeout(timeout); fin();
+    });
+  });
+}
+
+function renderRun(run) {
+  const rows = []; const add = (k, v) => rows.push('<tr><td>' + esc(k) + '</td><td>' + esc(v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : v) + '</td></tr>');
+  add('種別 / N / 要求したハードウェア設定', run.kind + ' / ' + run.n + ' / ' + run.requestedHardwareAcceleration);
+  add('結果', run.outcome + (run.stopCode ? ' (' + run.stopCode + ')' : ''));
+  if (run.errors.length) add('エラー', run.errors.map(e => e && e.name + ': ' + e.message).join(' | '));
+  if (run.input) add('入力', run.input);
+  if (run.counts) add('コマ数', run.counts);
+  if (run.timing) { add('総時間(ms) / デコード+エンコード(ms)', run.timing.totalMs + ' / ' + run.timing.decodeEncodeMs); add('コマ/秒', run.timing.framesPerSec && run.timing.framesPerSec.toFixed(2)); add('実時間比（動画の長さ ÷ 処理時間）', run.timing.realtimeRatio && run.timing.realtimeRatio.toFixed(3)); }
+  if (run.videoEncoder) add('エンコーダー', run.videoEncoder);
+  add('出力先 / 出力サイズ(バイト)', (run.outputTarget || '—') + ' / ' + (run.outputSizeBytes ?? '—'));
+  add('メモリー', '測れない');
+  if (run.verify) { add('読み直し', run.verify.readBack); add('出力の映像', run.verify.video); add('出力の音声', run.verify.audio); add('コマ数（入力×N と出力）', run.verify.frameCount.input + ' / ' + run.verify.frameCount.output + ' → ' + run.verify.frameCount.result); add('<video> での再生', run.verify.videoElement); }
+  add('進みが止まっていた区間（2 秒以上）', run.stalls); add('見えていなかった区間', run.hiddenSpans); add('wakeLock', run.wakeLock);
+  $(run.kind === 'C' ? 'cOut' : 'bOut').innerHTML = '<table>' + rows.join('') + '</table>';
+}
+
+// ---------- D ----------
+function recordSave(key, val) { state.saves[key] = { ...(state.saves[key] || {}), ...val, at: new Date().toISOString() }; renderJson(); }
+function ask(key, label) {
+  const box = $('dAsk'); const d = document.createElement('div'); d.className = 'box';
+  d.innerHTML = '<div>' + esc(label) + ' 端末のファイルに入りましたか？</div>';
+  for (const [v, t] of [['yes', 'できた'], ['no', 'できなかった'], ['unknown', '分からない']]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.addEventListener('click', () => { recordSave(key, { userConfirmed: v }); d.remove(); }); d.appendChild(b); }
+  box.appendChild(d);
+}
+$('dDl').addEventListener('click', () => {
+  if (!last || !last.file) return;
+  const url = URL.createObjectURL(last.file); const a = document.createElement('a'); a.href = url; a.download = 'vs02-export-probe.mp4';
+  try { document.body.appendChild(a); a.click(); a.remove(); recordSave('download', { attempted: true, threw: null }); } catch (e) { recordSave('download', { attempted: true, threw: C.errorInfo(e) }); }
+  setTimeout(() => URL.revokeObjectURL(url), 30000); ask('download', '① ダウンロード:');
+});
+$('dSh').addEventListener('click', async () => {
+  if (!last || !last.file) return;
+  if (typeof navigator.share !== 'function') { recordSave('share', { attempted: false, supported: false }); return; }
+  let can = null; try { can = navigator.canShare ? navigator.canShare({ files: [last.file] }) : null; } catch (e) { can = { error: C.errorInfo(e) }; }
+  try { await navigator.share({ files: [last.file] }); recordSave('share', { attempted: true, canShareFiles: can, resolved: true, error: null }); }
+  catch (e) { recordSave('share', { attempted: true, canShareFiles: can, resolved: false, error: C.errorInfo(e) }); }
+  ask('share', '② 共有:');
+});
+$('dOp').addEventListener('click', async () => {
+  try { const dir = await navigator.storage.getDirectory(); const fh = await dir.getFileHandle(last.opfsName); const f = await fh.getFile(); recordSave('opfs', { saved: f.size > 0, sizeBytes: f.size }); $('dOut').textContent = 'OPFS に保存済み: ' + last.opfsName + '（' + f.size + ' バイト）'; }
+  catch (e) { recordSave('opfs', { saved: false, error: C.errorInfo(e) }); $('dOut').textContent = 'OPFS にありません'; }
+});
+$('dRm').addEventListener('click', async () => { await removeOldOutputs(); last = null; recordSave('opfs', { removedByUser: true }); $('dOut').textContent = 'OPFS の出力を削除しました'; refreshButtons(); });
+
+// ---------- 保存・コピー ----------
+function reportJson() { return JSON.stringify(buildNow(), null, 1); }
+$('saveJson').addEventListener('click', () => {
+  const j = reportJson(); const url = URL.createObjectURL(new Blob([j], { type: 'application/json' })); const a = document.createElement('a');
+  a.href = url; a.download = 'export-probe-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+});
+$('copyJson').addEventListener('click', async () => {
+  const j = reportJson(); let ok = false;
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(j); ok = true; } } catch (e) { ok = false; }
+  if (!ok) { const ta = document.createElement('textarea'); ta.value = j; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '-1000px'; document.body.appendChild(ta); ta.select(); try { ok = document.execCommand('copy'); } catch (e) { ok = false; } ta.remove(); }
+  $('copyMsg').textContent = ok ? 'コピーしました' : 'コピーできませんでした（「JSONを保存」を使ってください）';
+});
+
+// ---------- 起動 ----------
+$('runA').addEventListener('click', () => { runA().catch(e => setStatus('A: 失敗 ' + C.scrub(e && e.message || e), 'ng')); });
+$('runB').addEventListener('click', () => { runExport('B').catch(e => setStatus('B: 失敗 ' + C.scrub(e && e.message || e), 'ng')); });
+$('runC').addEventListener('click', () => { runExport('C').catch(e => setStatus('C: 失敗 ' + C.scrub(e && e.message || e), 'ng')); });
+$('cancel').addEventListener('click', () => { if (running) running.cancelled = true; });
+$('file').addEventListener('change', () => { const f = $('file').files[0]; $('fileInfo').textContent = f ? '選択済み（' + (f.size / 1e6).toFixed(1) + ' MB）' : ''; refreshButtons(); });
+for (const r of document.querySelectorAll('input[name=dev]')) r.addEventListener('change', refreshButtons);
+$('winAck').addEventListener('change', refreshButtons);
+globalThis.__epPage = { getReport: buildNow, state, runA, runExport };
+(async () => {
+  try { mb = await import('../vendor/mediabunny.min.mjs'); setStatus('準備できました。端末を選んでください。', 'ok'); }
+  catch (e) { setStatus('Mediabunny を読み込めませんでした: ' + C.scrub(e && e.message || e), 'ng'); }
+  refreshButtons();
+})();
+addEventListener('pagehide', () => { if (running) running.cancelled = true; });
+</script>
+</body>
+</html>
