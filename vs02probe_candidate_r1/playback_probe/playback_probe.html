@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; media-src blob:; connect-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>つなぎ目の音 調査ページ（VS-02-probe）</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--bd:#8888;--ok:#0a7a2f;--ng:#b3261e;--wa:#a35b00}
+@media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--ok:#5bd07f;--ng:#ff8a80;--wa:#ffb74d}}
+body{margin:0;padding:12px;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif}
+h1{font-size:20px;margin:4px 0 8px}h2{font-size:17px;margin:18px 0 6px;border-bottom:1px solid var(--bd)}
+button,.filebtn{font:inherit;font-size:16px;min-height:48px;min-width:48px;padding:10px 16px;margin:4px 6px 4px 0;border-radius:10px;border:1px solid var(--bd);background:#4a90e222;color:inherit;cursor:pointer;display:inline-flex;align-items:center;touch-action:manipulation}
+button:disabled{opacity:.45;cursor:not-allowed}
+.filebtn input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.opt label{display:inline-flex;align-items:center;min-height:48px;padding:0 14px;margin:4px 6px 4px 0;border:1px solid var(--bd);border-radius:10px;cursor:pointer}
+.opt input{width:22px;height:22px;margin-right:8px}
+table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0}th,td{border:1px solid var(--bd);padding:4px 6px;vertical-align:top;text-align:left;word-break:break-all}
+th{background:#8881}.ok{color:var(--ok);font-weight:bold}.ng{color:var(--ng);font-weight:bold}.wa{color:var(--wa);font-weight:bold}.mu{opacity:.75}
+#status{min-height:1.6em;font-weight:bold}.box{border:2px solid var(--bd);border-radius:12px;padding:8px 14px;margin:8px 0}
+pre{white-space:pre-wrap;word-break:break-all;font-size:12px;border:1px solid var(--bd);padding:8px;border-radius:8px;max-height:40vh;overflow:auto}
+small{opacity:.8}
+#stage{position:relative;width:100%;max-width:640px;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden}
+#stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;visibility:hidden}
+#stage video.on{visibility:visible}
+</style>
+</head>
+<body>
+<h1>つなぎ目の音 調査ページ <small>VS-02-probe / 調査用・製品コードではない</small></h1>
+<p><small>別々の <code>&lt;video&gt;</code> 要素を切り替えて、クリップ A → B → C を<strong>音つきで</strong>つなげるかを測ります。測った数字と、あなたが選んだ「つなぎ目の聞こえ方」だけを記録し、合格・不合格は表示しません。動画は端末の外へ送信しません。音量は少し上げ、<strong>消音スイッチ（サイレント）を切って</strong>ください。</small></p>
+
+<h2>0. 端末を選ぶ</h2>
+<div class="opt" id="dev">
+<label><input type="radio" name="dev" value="ipad-a16">iPad A16</label>
+<label><input type="radio" name="dev" value="ipad-10">iPad 第10世代</label>
+<label><input type="radio" name="dev" value="windows">Windows PC</label>
+</div>
+<div class="opt" id="winBox" hidden>
+<p class="wa">Windows の PC ではこのページの再生試験を実行できません（プロジェクトの GPU に関する注意のため）。</p>
+<label><input type="checkbox" id="winAck">それでも実行する（既定は無効。通常は押さない）</label>
+</div>
+<div id="status">準備しています…</div>
+
+<h2>1. 動画を選ぶ（H.264 の MP4・音声あり）</h2>
+<label class="filebtn">1 本目（必須）<input type="file" id="file0" accept="video/mp4,.mp4,.m4v,.mov"></label>
+<label class="filebtn">2 本目（任意）<input type="file" id="file1" accept="video/mp4,.mp4,.m4v,.mov"></label>
+<button id="clearFiles" type="button">選び直す</button>
+<div id="clipInfo" class="mu"></div>
+
+<h2>2. 再生</h2>
+<div id="stage"><video id="vA" playsinline preload="auto"></video><video id="vB" playsinline preload="auto"></video></div>
+<button id="start" type="button" disabled>再生開始（音が出ます）</button>
+<button id="stop" type="button" disabled>停止</button>
+<button id="tPause" type="button" disabled>再生中に一時停止→1 秒後に再開</button>
+<button id="tSeek" type="button" disabled>再生中に別の位置へシーク</button>
+<div id="live" class="mu"></div>
+<div id="judge"></div>
+<div id="swOut"></div>
+
+<h2>結果の JSON</h2>
+<button id="saveJson" type="button">JSONを保存</button>
+<button id="copyJson" type="button">JSONをコピー</button>
+<span id="copyMsg"></span>
+<pre id="jsonView">（まだありません）</pre>
+
+<!-- 計算の本体（DOM・メディア要素を使わない部分）。Node のテストがこの script 要素を取り出して実行する。 -->
+<script id="pp-core">
+'use strict';
+(function (G) {
+const FORMAT = 'vs02-playback-probe/1';
+const TOOL = { name: 'playback_probe', version: '0.1.0' };
+const DEVICES = ['ipad-a16', 'ipad-10', 'windows'];
+const JUDGEMENTS = ['ok', 'dropout', 'overlap'];
+const PRIVACY_NOTE = '動画のファイル名・パス・SHA-256・動画の中身は記録していない。端末名は利用者が選んだ値。';
+const DENY_KEYS = new Set(['filename', 'fileName', 'name', 'path', 'file', 'sha256', 'fullPath', 'href', 'url', 'src']);
+
+function canRunHeavy(device, windowsAck) {
+  if (!DEVICES.includes(device)) return { ok: false, reason: 'device-not-selected' };
+  if (device === 'windows' && windowsAck !== true) return { ok: false, reason: 'windows-blocked' };
+  return { ok: true, reason: null };
+}
+function scrub(s) {
+  let t = String(s);
+  t = t.replace(/[A-Za-z]:\\[^\s"'<>|]*/g, '[path]');
+  t = t.replace(/(?<![\w.:])\/(?:Users|home|private|var|tmp|Volumes|storage|mnt|root)\/[^\s"'<>|]*/g, '[path]');
+  t = t.replace(/(?:blob:)?https?:\/\/[^\s"'<>]*|blob:[^\s"'<>]*/g, '[url]');
+  t = t.replace(/[^\s\\/"'<>|:*?]+\.(?:mp4|mov|m4v|mkv|webm|aac|m4a|json|wav)\b/gi, '[file]');
+  return t.length > 300 ? t.slice(0, 300) + '…' : t;
+}
+function clean(v, depth) {
+  depth = depth || 0;
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'string') return scrub(v);
+  if (depth > 7) return null;
+  if (Array.isArray(v)) return v.slice(0, 2000).map(x => clean(x, depth + 1));
+  if (typeof v === 'object') { const o = {}; for (const k of Object.keys(v)) { if (DENY_KEYS.has(k)) continue; o[k] = clean(v[k], depth + 1); } return o; }
+  return null;
+}
+function errorInfo(e) { return e ? { name: scrub(e.name || 'Error'), message: scrub(e.message || String(e)) } : null; }
+
+/** 1 本分の長さから 3 つの区間（開始）を決める。D が 25 秒以上なら 0・10・20 秒から 5 秒ずつ。短ければ D/5 を長さにして 0・2len・4len。 */
+function planOne(D) {
+  if (!Number.isFinite(D) || D <= 0) return null;
+  if (D >= 25) return { len: 5, starts: [0, 10, 20], shortened: false };
+  const len = Math.floor((D / 5) * 100) / 100;
+  if (len < 0.5) return null;
+  return { len, starts: [0, 2 * len, 4 * len].map(x => Math.round(x * 100) / 100), shortened: true };
+}
+/** durations: [1本目の長さ(秒), 2本目の長さ(秒)|null]。2本目があれば 2 つ目のクリップはそちら。 */
+function planClips(durations) {
+  const d0 = durations && durations[0], d1 = durations && durations[1];
+  const p0 = planOne(d0);
+  if (!p0) return { ok: false, reason: 'first-too-short-or-unknown', clips: [] };
+  const hasSecond = Number.isFinite(d1) && d1 > 0;
+  const p1 = hasSecond ? planOne(d1) : null;
+  if (hasSecond && !p1) return { ok: false, reason: 'second-too-short', clips: [] };
+  const mk = (src, p, i) => ({ src, start: p.starts[i], end: Math.round((p.starts[i] + p.len) * 100) / 100 });
+  const clips = [mk(0, p0, 0), p1 ? mk(1, p1, 1) : mk(0, p0, 1), mk(0, p0, 2)];
+  return { ok: true, reason: null, clips, shortened: p0.shortened || !!(p1 && p1.shortened), usedSecondFile: !!p1 };
+}
+/** 前の最後のコマと次の最初のコマの表示時刻の間隔。frame: {mediaTime, expectedDisplayTime, now}（performance.now の ms）。 */
+function frameGap(prev, next) {
+  const pick = f => (f && Number.isFinite(f.expectedDisplayTime) ? { t: f.expectedDisplayTime, basis: 'expectedDisplayTime' } : f && Number.isFinite(f.now) ? { t: f.now, basis: 'callbackNow' } : null);
+  const a = pick(prev), b = pick(next);
+  if (!a || !b) return { displayGapMs: null, basis: null, callbackGapMs: null };
+  const cg = prev && next && Number.isFinite(prev.now) && Number.isFinite(next.now) ? next.now - prev.now : null;
+  return { displayGapMs: b.t - a.t, basis: a.basis === b.basis ? a.basis : 'mixed', callbackGapMs: cg };
+}
+function setJudgement(sw, j) { if (!sw || !JUDGEMENTS.includes(j)) return false; sw.userJudgement = j; return true; }
+function summarize(switches) {
+  const s = { switches: (switches || []).length, playRejected: 0, judged: { ok: 0, dropout: 0, overlap: 0, none: 0 } };
+  for (const w of (switches || [])) { if (w.play && w.play.rejected) s.playRejected++; s.judged[w.userJudgement && JUDGEMENTS.includes(w.userJudgement) ? w.userJudgement : 'none']++; }
+  return s;
+}
+function buildReport(st) {
+  return { format: FORMAT, tool: TOOL, device: DEVICES.includes(st.device) ? st.device : null, createdAt: st.createdAt || null, exportedAt: st.exportedAt || null, privacyNote: PRIVACY_NOTE,
+    env: clean(st.env || {}), plan: clean(st.plan || null), runs: clean(st.runs || []), notes: ['合格・不合格は記録しない。判定は別の場で行う。', 'つなぎ目の聞こえ方は利用者が選んだ値。'] };
+}
+G.__ppCore = { FORMAT, TOOL, DEVICES, JUDGEMENTS, PRIVACY_NOTE, canRunHeavy, scrub, clean, errorInfo, planOne, planClips, frameGap, setJudgement, summarize, buildReport };
+})(globalThis);
+</script>
+
+<script type="module">
+'use strict';
+const C = globalThis.__ppCore;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const state = { device: null, createdAt: new Date().toISOString(), plan: null, runs: [] };
+const els = [$('vA'), $('vB')];
+const urls = [null, null], durs = [null, null];
+let run = null; // 実行中の状態
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const FPS_GUESS = 1 / 30;
+
+let stickyMsg = false;
+function setStatus(t, cls) { const e = $('status'); e.textContent = t; e.className = cls || ''; stickyMsg = /^(再生が終わりました|止まりました)/.test(t); }
+function env() { const n = navigator; return { userAgent: n.userAgent, platform: n.platform, language: n.language, secureContext: globalThis.isSecureContext, rvfc: 'requestVideoFrameCallback' in HTMLVideoElement.prototype }; }
+function selectedDevice() { const r = document.querySelector('input[name=dev]:checked'); return r ? r.value : null; }
+function buildNow() { state.env = env(); return C.buildReport({ ...state, exportedAt: new Date().toISOString() }); }
+function renderJson() { $('jsonView').textContent = JSON.stringify(buildNow(), null, 1); }
+function refresh() {
+  const dev = selectedDevice(); state.device = dev; $('winBox').hidden = dev !== 'windows';
+  const g = C.canRunHeavy(dev, $('winAck').checked);
+  const ready = state.plan && state.plan.ok;
+  $('start').disabled = !(g.ok && ready) || !!run;
+  $('stop').disabled = !run; $('tPause').disabled = !run || !run.playing; $('tSeek').disabled = !run || !run.playing;
+  if (!g.ok && g.reason === 'windows-blocked') setStatus('Windows ではこの再生試験は実行できません。', 'wa');
+  else if (!g.ok) setStatus('先に端末を選んでください。', 'wa');
+  else if (!ready) setStatus('動画を選んでください。', 'wa');
+  else if (!run && !stickyMsg) setStatus('準備できました。', 'ok');
+  renderJson();
+}
+
+// ---------- 動画の読み込み ----------
+function loadMeta(file, idx) {
+  return new Promise(resolve => {
+    if (urls[idx]) URL.revokeObjectURL(urls[idx]);
+    urls[idx] = URL.createObjectURL(file);
+    const v = document.createElement('video'); v.preload = 'metadata'; v.playsInline = true;
+    const t = setTimeout(() => resolve({ ok: false, error: 'timeout' }), 15000);
+    v.addEventListener('loadedmetadata', () => { clearTimeout(t); resolve({ ok: true, duration: v.duration, w: v.videoWidth, h: v.videoHeight }); });
+    v.addEventListener('error', () => { clearTimeout(t); resolve({ ok: false, error: v.error ? 'code' + v.error.code : 'error' }); });
+    v.src = urls[idx];
+  });
+}
+async function onFiles() {
+  const f = [$('file0').files[0], $('file1').files[0]];
+  const meta = [null, null];
+  for (let i = 0; i < 2; i++) { if (f[i]) { meta[i] = await loadMeta(f[i], i); durs[i] = meta[i].ok ? meta[i].duration : null; } else durs[i] = null; }
+  const plan = f[0] ? C.planClips([durs[0], f[1] ? durs[1] : null]) : { ok: false, reason: 'no-file', clips: [] };
+  state.plan = { ...plan, sourceDurationsSec: [durs[0], durs[1]], sourceInfo: meta.map(m => m && { ok: m.ok, width: m.w ?? null, height: m.h ?? null, error: m.error ?? null }) };
+  $('clipInfo').innerHTML = plan.ok ? plan.clips.map((c, i) => 'クリップ' + 'ABC'[i] + '：' + (c.src + 1) + ' 本目の ' + c.start + '〜' + c.end + ' 秒').join(' ／ ') + (plan.shortened ? '（動画が短いので自動で短くしました）' : '') : '<span class="wa">区間を作れません: ' + esc(plan.reason) + '</span>';
+  refresh();
+}
+
+// ---------- 再生 ----------
+function snap(el) { return { paused: el.paused, muted: el.muted, volume: el.volume, readyState: el.readyState, currentTimeSec: Math.round(el.currentTime * 1000) / 1000, ended: el.ended }; }
+function waitEvent(el, name, ms) { return new Promise(res => { const t = setTimeout(() => { el.removeEventListener(name, h); res(false); }, ms); const h = () => { clearTimeout(t); res(true); }; el.addEventListener(name, h, { once: true }); }); }
+async function prepare(k) {
+  const clip = state.plan.clips[k], el = els[k % 2];
+  const rec = { clip: k, element: k % 2, startedAt: performance.now(), loaded: false, seeked: false, ms: null, error: null };
+  try {
+    el.pause(); el.muted = false; el.volume = 1;
+    el.src = urls[clip.src]; el.load();
+    rec.loaded = await waitEvent(el, 'loadedmetadata', 10000); if (!rec.loaded) throw new Error('loadedmetadata timeout');
+    el.currentTime = clip.start;
+    rec.seeked = await waitEvent(el, 'seeked', 10000);
+    await waitEvent(el, 'canplay', 3000);
+  } catch (e) { rec.error = C.errorInfo(e); }
+  rec.ms = Math.round(performance.now() - rec.startedAt); rec.readyStateAfter = el.readyState;
+  return rec;
+}
+function watchFrames(el, store) { // rVFC の最新コマを store に残す
+  if (!('requestVideoFrameCallback' in el)) return { stop() {} };
+  let on = true, h = null;
+  const cb = (now, md) => { if (!on) return; store.last = { mediaTime: md.mediaTime, expectedDisplayTime: md.expectedDisplayTime, now: performance.now(), presentedFrames: md.presentedFrames }; if (store.onFrame) store.onFrame(store.last); h = el.requestVideoFrameCallback(cb); };
+  h = el.requestVideoFrameCallback(cb);
+  return { stop() { on = false; try { el.cancelVideoFrameCallback(h); } catch (_) {} } };
+}
+
+async function startRun() {
+  const g = C.canRunHeavy(selectedDevice(), $('winAck').checked); if (!g.ok) return;
+  const clips = state.plan.clips;
+  const rec = { startedAt: new Date().toISOString(), outcome: 'running', prepares: [], switches: [], interactions: [], errors: [], firstPlay: null };
+  state.runs.push(rec);
+  run = { rec, stop: false, playing: false, cur: 0 }; $('judge').innerHTML = ''; $('swOut').innerHTML = '';
+  refresh(); setStatus('再生中…');
+  const frames = [{}, {}]; // 要素ごとの最新コマ
+  const watchers = els.map((el, i) => watchFrames(el, frames[i]));
+  run.frames = frames;
+  try {
+    rec.prepares.push(await prepare(0));
+    // 最初の再生は利用者のボタン操作の中から始まっている（click ハンドラの続き）。
+    const t0 = performance.now(); const first = els[0];
+    show(0);
+    try { await first.play(); rec.firstPlay = { rejected: false, ms: Math.round(performance.now() - t0), state: snap(first) }; }
+    catch (e) { rec.firstPlay = { rejected: true, error: C.errorInfo(e), state: snap(first) }; throw e; }
+    run.playing = true; refresh();
+    for (let k = 0; k < clips.length && !run.stop; k++) {
+      const curEl = els[k % 2], nextEl = els[(k + 1) % 2];
+      const nextP = k + 1 < clips.length ? prepare(k + 1) : null;
+      let prepDone = false;
+      if (nextP) nextP.then(p => { prepDone = true; rec.prepares.push(p); });
+      // 現クリップの終わりまで待つ（rVFC の mediaTime で判定。無ければ timeupdate）
+      await waitClipEnd(k, curEl, clips[k], frames[k % 2]);
+      if (run.stop) break;
+      if (!nextP) { curEl.pause(); break; }
+      const notReady = !prepDone;
+      const prep = await nextP; // 間に合っていなければここで待つ（待った事実は notReadyAtSwitch に残す）
+      const sw = { index: k + 1, from: k, to: k + 1, notReadyAtSwitch: notReady, prepareMs: prep.ms, prepareError: prep.error, userJudgement: null };
+      const prevLast = frames[k % 2].last ? { ...frames[k % 2].last } : null;
+      sw.prevClipEnd = clips[k].end; sw.prevLastMediaTime = prevLast ? prevLast.mediaTime : null; sw.prevOverrunSec = prevLast ? Math.round((prevLast.mediaTime - clips[k].end) * 1000) / 1000 : null;
+      frames[(k + 1) % 2].last = null;
+      const firstFramePromise = new Promise(res => { frames[(k + 1) % 2].onFrame = f => { frames[(k + 1) % 2].onFrame = null; res(f); }; });
+      const tTrig = performance.now(); const playingEv = waitEvent(nextEl, 'playing', 3000);
+      let pr = { rejected: false, error: null };
+      try { await nextEl.play(); } catch (e) { pr = { rejected: true, error: C.errorInfo(e) }; }
+      sw.play = { ...pr, resolvedAfterMs: Math.round(performance.now() - tTrig), requiresNewUserGesture: pr.rejected && /NotAllowed/.test(pr.error.name) };
+      if (pr.rejected) { sw.afterState = { next: snap(nextEl), prev: snap(curEl) }; rec.switches.push(sw); curEl.pause(); throw new Error('2 つ目の要素の play() が拒否された: ' + pr.error.name); }
+      const gotPlaying = await playingEv; const tPlaying = performance.now();
+      show((k + 1) % 2); curEl.pause(); const tPaused = performance.now();
+      const nf = await Promise.race([firstFramePromise, sleep(1500).then(() => null)]);
+      sw.nextFirstMediaTime = nf ? nf.mediaTime : null; sw.nextStartWanted = clips[k + 1].start;
+      Object.assign(sw, C.frameGap(prevLast, nf));
+      sw.timeline = { triggerToPlayingMs: gotPlaying ? Math.round(tPlaying - tTrig) : null, playingEventSeen: gotPlaying, prevPausedAfterTriggerMs: Math.round(tPaused - tTrig) };
+      sw.afterState = { next: snap(nextEl), prev: snap(curEl) };
+      sw.audibleStateOk = !nextEl.paused && !nextEl.muted && nextEl.volume > 0;
+      rec.switches.push(sw); run.cur = k + 1; addJudge(sw); renderSw();
+    }
+    rec.outcome = run.stop ? 'stopped-by-user' : 'finished';
+  } catch (e) { rec.outcome = 'error'; rec.errors.push(C.errorInfo(e)); }
+  finally {
+    watchers.forEach(w => w.stop()); els.forEach(el => { try { el.pause(); } catch (_) {} });
+    rec.summary = C.summarize(rec.switches); run = null; refresh(); renderSw();
+    setStatus(rec.outcome === 'finished' ? '再生が終わりました。つなぎ目の聞こえ方を選んでください（自動では再試行しません）。' : '止まりました: ' + rec.outcome, rec.outcome === 'finished' ? 'ok' : 'ng');
+  }
+}
+function show(i) { els.forEach((e, j) => e.classList.toggle('on', j === i)); }
+function waitClipEnd(k, el, clip, store) {
+  return new Promise(res => {
+    const lead = 0.034; let done = false;
+    const fin = () => { if (done) return; done = true; clearInterval(iv); res(); };
+    // 25ms ごとに現在位置を見る（rVFC の mediaTime があればそれを優先）。停止中は進まないので待ち続ける。
+    const iv = setInterval(() => {
+      if (run && run.stop) return fin();
+      const t = store.last && store.last.mediaTime > clip.start ? Math.max(store.last.mediaTime, el.currentTime) : el.currentTime;
+      if (t >= clip.end - lead || el.ended) fin();
+    }, 25);
+  });
+}
+function renderLive() { if (run) $('live').textContent = 'クリップ' + 'ABC'[run.cur] + '：現在 ' + els[run.cur % 2].currentTime.toFixed(2) + ' 秒'; }
+setInterval(renderLive, 250);
+
+// ---------- つなぎ目の聞こえ方・操作の試験 ----------
+function addJudge(sw) {
+  const d = document.createElement('div'); d.className = 'box'; d.dataset.sw = sw.index;
+  d.innerHTML = '<div>つなぎ目 ' + sw.index + '（' + 'ABC'[sw.from] + ' → ' + 'ABC'[sw.to] + '）で、音は？</div>';
+  for (const [v, t] of [['ok', '問題なし'], ['dropout', '途切れた'], ['overlap', '重なった']]) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = t;
+    b.addEventListener('click', () => { C.setJudgement(sw, v); for (const x of d.querySelectorAll('button')) x.style.outline = x === b ? '3px solid #4a90e2' : ''; renderSw(); });
+    d.appendChild(b);
+  }
+  $('judge').appendChild(d);
+}
+function renderSw() {
+  const r = state.runs[state.runs.length - 1]; if (!r) { renderJson(); return; }
+  let h = '<table><tr><th>つなぎ目</th><th>表示時刻の間隔(ms)</th><th>前の行き過ぎ(秒)</th><th>play()</th><th>音の状態</th><th>聞こえ方</th></tr>';
+  for (const s of r.switches) h += '<tr><td>' + s.index + '</td><td>' + (s.displayGapMs === null || s.displayGapMs === undefined ? '—' : s.displayGapMs.toFixed(1)) + '（' + esc(s.basis || '—') + '）</td><td>' + (s.prevOverrunSec ?? '—') + '</td><td>' + (s.play ? (s.play.rejected ? '拒否 ' + esc(s.play.error.name) : 'OK ' + s.play.resolvedAfterMs + 'ms') : '—') + '</td><td>' + (s.afterState ? 'paused=' + s.afterState.next.paused + ' muted=' + s.afterState.next.muted + ' vol=' + s.afterState.next.volume : '—') + '</td><td>' + esc(s.userJudgement || '未選択') + '</td></tr>';
+  $('swOut').innerHTML = h + '</table>'; renderJson();
+}
+$('tPause').addEventListener('click', async () => {
+  if (!run) return; const el = els[run.cur % 2]; const it = { kind: 'pause-resume', atClip: run.cur, before: snap(el), resume: null };
+  run.rec.interactions.push(it); el.pause(); it.paused = snap(el); await sleep(1000);
+  try { await el.play(); it.resume = { rejected: false }; } catch (e) { it.resume = { rejected: true, error: C.errorInfo(e) }; }
+  it.after = snap(el); renderJson();
+});
+$('tSeek').addEventListener('click', async () => {
+  if (!run) return; const k = run.cur, el = els[k % 2], clip = state.plan.clips[k];
+  const target = clip.start + (clip.end - clip.start) * 0.3; const it = { kind: 'seek', atClip: k, before: snap(el), targetSec: target };
+  run.rec.interactions.push(it); const t0 = performance.now();
+  const seeked = waitEvent(el, 'seeked', 5000); el.currentTime = target; it.seeked = await seeked; it.seekMs = Math.round(performance.now() - t0);
+  await sleep(500); it.after = snap(el); it.stillPlaying = !el.paused; renderJson();
+});
+$('start').addEventListener('click', () => { startRun().catch(e => setStatus('失敗: ' + C.scrub(e && e.message || e), 'ng')); });
+$('stop').addEventListener('click', () => { if (run) run.stop = true; });
+
+// ---------- 保存・コピー ----------
+function reportJson() { return JSON.stringify(buildNow(), null, 1); }
+$('saveJson').addEventListener('click', () => {
+  const j = reportJson(); const url = URL.createObjectURL(new Blob([j], { type: 'application/json' })); const a = document.createElement('a');
+  a.href = url; a.download = 'playback-probe-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+});
+$('copyJson').addEventListener('click', async () => {
+  const j = reportJson(); let ok = false;
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(j); ok = true; } } catch (e) { ok = false; }
+  if (!ok) { const ta = document.createElement('textarea'); ta.value = j; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '-1000px'; document.body.appendChild(ta); ta.select(); try { ok = document.execCommand('copy'); } catch (e) { ok = false; } ta.remove(); }
+  $('copyMsg').textContent = ok ? 'コピーしました' : 'コピーできませんでした（「JSONを保存」を使ってください）';
+});
+$('clearFiles').addEventListener('click', () => { if (run) return; $('file0').value = ''; $('file1').value = ''; onFiles(); });
+$('file0').addEventListener('change', onFiles); $('file1').addEventListener('change', onFiles);
+for (const r of document.querySelectorAll('input[name=dev]')) r.addEventListener('change', refresh);
+$('winAck').addEventListener('change', refresh);
+addEventListener('pagehide', () => { if (run) run.stop = true; });
+globalThis.__ppPage = { getReport: buildNow, state };
+refresh();
+</script>
+</body>
+</html>
