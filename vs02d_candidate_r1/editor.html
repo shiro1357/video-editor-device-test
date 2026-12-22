@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'none'; connect-src 'none'; font-src 'none'; object-src 'none'; frame-src 'self'; worker-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>編集画面（開発中）</title>
+<link rel="stylesheet" href="./editor/page.css">
+<script type="module" src="./editor/page.js"></script>
+</head>
+<body>
+<div class="work" id="work">
+  <header class="top">
+    <strong class="title">編集画面（開発中）</strong>
+    <span class="notice" id="saveStatus" role="status" aria-live="polite">この編集はまだありません</span>
+  </header>
+
+  <div class="screen-box" id="screenBox">
+    <canvas id="screen" width="16" height="9"></canvas>
+    <p class="screen-text" id="screenText">下の「素材」で動画を選んで「この動画で始める」を押してください。</p>
+  </div>
+
+  <div class="ops" id="ops">
+    <button type="button" class="btn main" id="playBtn" disabled>再生</button>
+    <button type="button" class="btn" id="undoBtn" disabled>元に戻す</button>
+    <button type="button" class="btn" id="redoBtn" disabled>やり直す</button>
+    <button type="button" class="btn" id="splitBtn" disabled>分割</button>
+    <button type="button" class="btn" id="deleteBtn" disabled>削除</button>
+    <button type="button" class="btn" id="prevBtn" disabled>◀ 前へ</button>
+    <button type="button" class="btn" id="nextBtn" disabled>後ろへ ▶</button>
+    <label class="toggle"><input type="checkbox" id="rippleBox" checked> 削除したら自動で詰める</label>
+  </div>
+  <div class="lines">
+    <p class="line info" id="infoText">クリップがありません。</p>
+    <p class="line hint" id="hintText"></p>
+    <p class="line message" id="message" role="status" aria-live="polite"></p>
+  </div>
+
+  <iframe id="timelineFrame" class="timeline-frame" src="./timeline/timeline_only.html" title="タイムライン" scrolling="no"></iframe>
+  <div class="strip-row"><div class="strip" id="strip" role="group" aria-label="クリップの帯"></div></div>
+</div>
+
+<main class="below">
+<section id="conflictBox" class="warn" hidden>
+  <h2>別の画面でこの編集が保存されています</h2>
+  <p>どちらを残すか選ぶまで、この画面の自動保存は止めています（編集は続けられます）。「この画面の内容を残す」を押すと、保存されている方は「1 つ前の編集」に移り、前にあった「1 つ前の編集」は消えます。</p>
+  <div class="row">
+    <button type="button" class="btn main" id="keepMineBtn">この画面の内容を残す</button>
+    <button type="button" class="btn" id="takeSavedBtn">保存されている方を開く</button>
+  </div>
+  <p id="takeConfirm" class="state" hidden>この画面の内容は消えます。よければ、もう一度押してください。</p>
+</section>
+
+<section id="missingBox" class="warn" hidden>
+  <h2>動画が足りません</h2>
+  <p>この編集で使っている次の動画が、この端末の保存庫にありません。同じ動画を選び直すと、続きを開けます。</p>
+  <ul id="missingList" class="store-list"></ul>
+  <div class="row">
+    <button type="button" class="btn main" id="relinkBtn">動画を選び直す</button>
+    <button type="button" class="btn" id="cancelMissingBtn">やめる</button>
+  </div>
+  <p>iPad では、写真アプリから選ぶと中身が変わり、同じ動画と見なされないことがあります。「ファイル」から選んでください。</p>
+</section>
+
+<section>
+  <h2>保存とファイル</h2>
+  <p class="muted">編集は、変えるたびにこの端末に自動で保存されます。</p>
+  <div class="row">
+    <button type="button" class="btn main" id="resumeBtn" hidden>続きを開く</button>
+    <button type="button" class="btn" id="previousBtn" disabled>1 つ前の編集を開く</button>
+    <button type="button" class="btn" id="exportBtn" disabled>編集をファイルに書き出す</button>
+    <button type="button" class="btn" id="openFileBtn">ファイルから開く</button>
+  </div>
+  <p id="fileConfirm" class="warn" hidden></p>
+  <p id="openStatus" class="state" role="status" aria-live="polite"></p>
+  <p class="muted">書き出すファイルに入るのは、切り方・並べ方だけです。動画そのものは入りません。</p>
+</section>
+
+<section>
+  <h2>素材（この端末の保存庫の動画）</h2>
+  <p class="muted">「選ぶ」を押した順に並びます（同じ動画を 2 回選べます。1 回に 5 本まで）。H.264 の MP4 だけが使えます。動画はこの端末の中だけで処理し、外部へは送りません。</p>
+  <ul id="storeList" class="store-list"></ul>
+  <p id="pickText" class="state">まだ選んでいません。</p>
+  <div class="row">
+    <button type="button" class="btn main" id="startBtn" disabled>この動画で始める</button>
+    <button type="button" class="btn" id="appendBtn" disabled>追加（末尾に足す）</button>
+    <button type="button" class="btn" id="clearPickBtn" disabled>選び直す</button>
+    <button type="button" class="btn" id="refreshBtn">一覧を更新</button>
+    <button type="button" class="btn" id="importBtn">動画を取り込む</button>
+    <button type="button" class="btn" id="cancelImportBtn" hidden>取り込みを中止</button>
+  </div>
+  <p id="importText" class="state" role="status" aria-live="polite"></p>
+  <progress id="importBar" max="1" value="0" hidden></progress>
+  <p class="warn">この端末の保存は一時的なものです。大事な編集は、ファイルにも書き出してください。元の動画も別に残してください。</p>
+  <p id="confirmText" class="warn" hidden></p>
+  <p id="materialStatus" class="state" role="status" aria-live="polite"></p>
+  <p id="colorNote" class="warn" hidden></p>
+  <p class="muted">保存庫の動画を消す・容量を見るには <a href="./media-store-probe.html">動画の保存庫の試験ページ</a> を使います。</p>
+</section>
+
+<section>
+  <h2>注意と記録</h2>
+  <p class="muted"><strong>音が出ます。</strong>画面が黒くなる・固まるなどの異常があれば、ページを閉じて、再試行せずに報告してください。色の正確さ・画質は、この画面では確かめていません。</p>
+  <div class="row">
+    <button type="button" class="btn" id="saveBtn">JSON を保存</button>
+    <button type="button" class="btn" id="closeBtn" disabled>片付ける（編集を終える）</button>
+  </div>
+  <p id="resourceText" class="muted"></p>
+  <p class="muted">記録には、操作の種類と回数・できなかった理由・時間・再生の記録・保存と取り込みの回数と時間・片付け後の資源だけが入ります（ファイル名・動画の中身・編集データは入りません）。</p>
+</section>
+<input type="file" id="videoInput" class="picker" accept="video/mp4,video/*,.mp4" tabindex="-1" aria-hidden="true">
+<input type="file" id="relinkInput" class="picker" accept="video/mp4,video/*,.mp4" tabindex="-1" aria-hidden="true">
+<input type="file" id="editInput" class="picker" accept="application/json,.json" tabindex="-1" aria-hidden="true">
+</main>
+</body>
+</html>
