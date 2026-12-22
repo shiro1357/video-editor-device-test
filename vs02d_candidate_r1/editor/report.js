@@ -1,0 +1,62 @@
+// 記録（JSON、形式名 vs02c-editor/2）を作る。純粋な関数。許可リスト方式: ここに書いた項目だけを写す。
+// ファイル名・SHA-256・保存庫の id・クリップの位置・編集データの全文・エラーの文章は入れない。
+import { buildPlaybackReport } from '../playback-check/report.js';
+import { summarize } from '../playback/stats.js';
+import { OPERATIONS } from './session.js';
+import { OPEN_HOWS, SAVE_FAILURES } from './storage-log.js';
+
+export const REPORT_FORMAT = 'vs02c-editor/2';
+export const PRIVACY_NOTE = '動画のファイル名・SHA-256・保存庫の id・編集データの全文は記録していない。メモリーは測っていない。';
+
+/** @param {unknown} v */
+const int = v => (typeof v === 'number' && Number.isSafeInteger(v) ? v : null);
+/** @param {unknown} v */
+const code = v => (typeof v === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(v) ? v : null);
+/** code → 回数 だけを写す。 @param {any} o */
+const codeCounts = o => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => code(k) && int(v) !== null));
+
+/** 保存・開き直し・取り込みの記録（storage-log.js の中身）から、決めた項目だけを写す。 @param {any} s */
+function storageReport(s) {
+  const ms = (/** @type {any} */ a) => summarize(Array.isArray(a) ? a.filter((/** @type {any} */ x) => typeof x === 'number') : []);
+  return {
+    saves: int(s.saves), saveMs: ms(s.saveMs), conflicts: int(s.conflicts),
+    saveFailures: Object.fromEntries(SAVE_FAILURES.map(k => [k, int(s.saveFailures && s.saveFailures[k]) ?? 0])),
+    opens: (Array.isArray(s.opens) ? s.opens : []).map((/** @type {any} */ o) => ({ how: OPEN_HOWS.includes(o.how) ? o.how : null, ok: o.ok === true, code: code(o.code), ms: int(o.ms), relinked: int(o.relinked) })),
+    fileExports: int(s.fileExports), fileReads: int(s.fileReads), fileReadFailures: codeCounts(s.fileReadFailures),
+    imports: int(s.imports), importMs: ms(s.importMs), importFailures: codeCounts(s.importFailures),
+    persist: s.persist ? { supported: s.persist.supported === true, granted: typeof s.persist.granted === 'boolean' ? s.persist.granted : null } : null
+  };
+}
+
+/**
+ * @param {{pageVersion: string, timelineApiVersion: unknown, userAgent: unknown, createdAt: string, counts: {operations: any, refusals: any}, openFailures: any,
+ *   storage?: any, frameRate: any, materials: {count: number, unknownColor: number}|null, queue: any, stats: any, resourcesAfterClose: any}} i
+ */
+export function buildEditorReport(i) {
+  // 再生の記録は、再生の確認ページの許可リストをそのまま使う（文章の message は写さず code だけにする）
+  const p = buildPlaybackReport({ device: null, userAgent: i.userAgent, pageVersion: i.pageVersion, createdAt: i.createdAt, clips: [], stats: i.stats || {}, visibility: [], judgments: { junctions: [], sync: null }, resourcesAfterDestroy: i.resourcesAfterClose });
+  const fr = i.frameRate, q = i.queue || {};
+  return {
+    format: REPORT_FORMAT,
+    page: { name: 'editor', version: p.page.version, timelineApiVersion: typeof i.timelineApiVersion === 'string' && /^timeline-api\/\d+$/.test(i.timelineApiVersion) ? i.timelineApiVersion : null },
+    browser: p.browser,
+    createdAt: p.createdAt,
+    frameRate: fr ? {
+      used: { num: int(fr.used && fr.used.num), den: int(fr.used && fr.used.den) },
+      reason: ['first-clip-uniform', 'first-clip-not-uniform-fallback-30', 'restored'].includes(fr.reason) ? fr.reason : null,
+      fallbackMaterials: int(fr.fallbackMaterials)
+    } : null,
+    materials: i.materials ? { count: int(i.materials.count), unknownColor: int(i.materials.unknownColor) } : null,
+    operations: Object.fromEntries(OPERATIONS.map(k => [k, int(i.counts && i.counts.operations && i.counts.operations[k]) ?? 0])),
+    refusals: codeCounts(i.counts && i.counts.refusals),
+    openFailures: codeCounts(i.openFailures),
+    seeks: {
+      requested: int(q.requested), replaced: int(q.replaced), skipped: int(q.skipped), done: int(q.seeks), failures: int(q.failures), maxInFlight: int(q.maxInFlight),
+      ms: summarize(Array.isArray(q.seekMs) ? q.seekMs : []), playlistChanges: int(q.playlists), playlistMs: summarize(Array.isArray(q.playlistMs) ? q.playlistMs : [])
+    },
+    playback: { audioContext: p.audioContext, runs: p.runs, pauses: p.pauses, resumes: p.resumes, contextStates: p.contextStates, clockBasis: p.clockBasis, errors: p.errors.map((/** @type {any} */ e) => ({ code: e.code, atMs: e.atMs })) },
+    storage: i.storage ? storageReport(i.storage) : null,
+    resourcesAfterClose: p.resourcesAfterDestroy,
+    privacy: PRIVACY_NOTE
+  };
+}

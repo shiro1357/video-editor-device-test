@@ -1,0 +1,20 @@
+// 編集内容の保存（VS-02d）の決まった値。待ち時間・大きさの数値は「実験的な初期値」で、ユーザーの承認済みの値ではない。
+
+/** 編集データ（共有する中身。端末内の保存とファイルで同じ形）と、端末ごとの状態（画面の位置）の形の名前。 */
+export const EDIT_FORMAT = 'edit-project/1';
+export const VIEW_FORMAT = 'edit-view/1';
+/** IndexedDB の名前。project-store-v1（動画 1 本用）とは別。 */
+export const DB_NAME = 'edit-store-v1';
+export const SLOTS_STORE = 'slots';
+export const VIEWS_STORE = 'views';
+/** 枠: 今の編集・1 つ前の編集。 */
+export const CURRENT = 'current';
+export const PREVIOUS = 'previous';
+/** 拡大率（1 コマあたりの CSS ピクセル数）の範囲。timeline_only.html の setZoom と同じ。 */
+export const PX_MIN = 0.1;
+export const PX_MAX = 80;
+/** 編集が変わってから保存するまで・画面の位置が止まってから保存するまでの待ち時間（実験的な初期値）。 */
+export const SAVE_DELAY_MS = 300;
+export const VIEW_DELAY_MS = 1000;
+/** 読み込む編集ファイルの大きさの上限（実験的な初期値）。 */
+export const MAX_FILE_BYTES = 20 * 1024 * 1024;
