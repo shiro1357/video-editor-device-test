@@ -1,0 +1,11 @@
+{
+  "name": "ドライブ実験",
+  "short_name": "ドライブ実験",
+  "description": "編集データを Google ドライブに置けるかを試す実験ページ（製品の機能ではない）。",
+  "lang": "ja",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f4f6",
+  "theme_color": "#f4f4f6"
+}

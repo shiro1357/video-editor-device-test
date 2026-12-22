@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/; style-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; connect-src https://accounts.google.com/gsi/ https://www.googleapis.com/; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>ドライブ実験</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ドライブ実験">
+<link rel="stylesheet" href="./page.css">
+<script type="module" src="./page.js"></script>
+</head>
+<body>
+<header>
+  <h1>ドライブ実験（VS-02e）</h1>
+  <p>編集データ（小さな JSON）を Google ドライブに置いて読み戻せるかを試すページです。製品の機能ではありません。動画は送りません。</p>
+  <ul class="notes">
+    <li>試すあいだ、許可したのはこのサイトが作ったファイルだけです。ほかのドライブのファイルは見えません。</li>
+    <li><strong>共有パソコンでは使わないでください。</strong></li>
+    <li>ボタンを押すまで、外部へはつなぎません。</li>
+  </ul>
+  <p id="moduleStatus" class="muted">部品を読み込み中…</p>
+</header>
+<main>
+<section>
+  <h2>はじめに</h2>
+  <label class="field">使っている端末
+    <select id="device"><option value="">選んでください</option></select>
+  </label>
+  <label class="field">クライアント ID
+    <input id="clientId" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="….apps.googleusercontent.com">
+  </label>
+  <p class="muted">クライアント ID は、この端末のブラウザーの中だけに覚えます。<strong>シークレット（GOCSPX- で始まるもの）は貼らないでください。</strong></p>
+  <button id="forgetBtn" class="btn" type="button">クライアント ID を消す</button>
+</section>
+<section>
+  <h2>ログイン</h2>
+  <p class="muted">開き方: <span id="displayMode"></span></p>
+  <div class="row">
+    <button id="prepareBtn" class="btn" type="button" disabled>①準備</button>
+    <button id="loginBtn" class="btn main" type="button" disabled>②ログイン</button>
+    <button id="cancelBtn" class="btn" type="button" hidden>返事を待つのをやめる</button>
+    <button id="logoutBtn" class="btn" type="button" disabled>ログアウト</button>
+  </div>
+  <p id="loginStatus" role="status">まだ準備していません。</p>
+  <p id="grantStatus" class="muted">許可: なし</p>
+  <p class="muted">許可はこの画面の中だけにあり、ページを開き直すと消えます。「ログアウト」はこの画面から捨てるだけです。許可そのものを取り消すには、Google アカウントの「セキュリティ」→「サードパーティ製のアプリとサービス」でこの実験を選び、アクセス権を削除します。</p>
+</section>
+<section>
+  <h2>ドライブの操作</h2>
+  <p id="opStatus" class="status" role="status">まだ何もしていません。</p>
+  <div id="confirmBox" class="confirm" hidden>
+    <p id="confirmText"></p>
+    <div class="row"><button id="yesBtn" class="btn main" type="button"></button><button id="noBtn" class="btn" type="button">やめる</button></div>
+  </div>
+  <div class="row">
+    <button id="createBtn" class="btn op" type="button" disabled>A 新しく保存</button>
+    <button id="listBtn" class="btn op" type="button" disabled>B 一覧</button>
+    <button id="loadBtn" class="btn op" type="button" disabled>C 読み込み</button>
+    <button id="overwriteBtn" class="btn op" type="button" disabled>D 上書き</button>
+    <button id="checkBtn" class="btn op" type="button" disabled>E 許可の確認</button>
+    <button id="cleanupBtn" class="btn op" type="button" disabled>F 片付け</button>
+  </div>
+  <p class="muted">C・D は、下で選んだファイルに行います。</p>
+  <div id="fileList" role="radiogroup" aria-label="実験のファイル"></div>
+  <h3>送る中身</h3>
+  <p id="payloadStatus">ページが作るダミー（約 20 KB）</p>
+  <label class="field">編集データを送りたいときだけ選ぶ（edit-*.json、5 MB まで）
+    <input id="editFile" type="file" accept=".json,application/json">
+  </label>
+  <button id="dummyBtn" class="btn" type="button" hidden>ダミーに戻す</button>
+</section>
+<section>
+  <h2>記録</h2>
+  <p class="muted">成否・時間・大きさだけが入ります。許可・クライアント ID・メールアドレス・ファイルの名前や中身は入りません。</p>
+  <div class="row">
+    <button id="saveBtn" class="btn main" type="button">JSON を保存</button>
+    <button id="copyBtn" class="btn" type="button">JSON をコピー</button>
+    <button id="clearBtn" class="btn" type="button">記録を消す</button>
+  </div>
+  <p id="recordStatus" role="status"></p>
+  <pre id="recordText"></pre>
+</section>
+</main>
+</body>
+</html>

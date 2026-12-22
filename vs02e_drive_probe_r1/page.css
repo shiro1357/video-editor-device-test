@@ -1,0 +1,24 @@
+/* ドライブ実験（VS-02e）。押す所は 44px 以上。 */
+:root { color-scheme: light dark; --bg: #f4f4f6; --fg: #1c1c1e; --line: #c4c4ca; --card: #fff; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111113; --fg: #f2f2f4; --line: #48484d; --card: #1c1c1f; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0 auto; max-width: 760px; padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); background: var(--bg); color: var(--fg); font-family: system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif; font-size: 16px; line-height: 1.55; -webkit-text-size-adjust: 100%; }
+h1 { font-size: 1.4em; margin: 0 0 8px; }
+h2 { font-size: 1.1em; margin: 0 0 8px; }
+h3 { font-size: 1em; margin: 16px 0 4px; }
+p { margin: 6px 0; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 12px 0; }
+.notes { padding-left: 1.3em; margin: 8px 0; }
+.muted { opacity: 0.8; font-size: 0.9em; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.btn { min-height: 44px; min-width: 44px; padding: 6px 14px; font: inherit; border: 1px solid var(--line); border-radius: 8px; background: rgba(128, 128, 128, 0.14); color: inherit; cursor: pointer; touch-action: manipulation; }
+.btn.main { background: #0a66c8; color: #fff; border-color: transparent; }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.field { display: block; margin: 10px 0; }
+.field select, .field input { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 6px 10px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.status { font-weight: 600; }
+.confirm { border: 2px solid #c77700; border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.file { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 4px; border-bottom: 1px solid var(--line); cursor: pointer; font-variant-numeric: tabular-nums; }
+.file input { width: 22px; height: 22px; flex: none; }
+pre { max-height: 300px; overflow: auto; font-size: 0.8em; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }
