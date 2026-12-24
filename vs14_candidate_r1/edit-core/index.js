@@ -1,0 +1,15 @@
+// 編集の核（edit-core）の入口。呼び出し側はここから import する。画面なし・端末の状態なしの純粋な部品。
+export { EditError, EDIT_ERROR_CODES } from './errors.js';
+export { appendClip, splitClip, deleteClips, trimClipEdge, moveClip, reorderClips, COMMANDS } from './commands.js';
+export { createHistory, DEFAULT_HISTORY_LIMIT } from './history.js';
+export { snapToFrame, frameToUs, usToFrame } from './frame-grid.js';
+// 番号 2（v1.1）の編集。中身は app/project/edit-v2.js・edit-history-v2.js（ここでは EditError と今の命令を渡してつなぐだけ）。
+import { EditError } from './errors.js';
+import { COMMANDS } from './commands.js';
+import { DEFAULT_HISTORY_LIMIT } from './history.js';
+import { createEditV2, createHistoryFactory } from '../project/index.js';
+export { DEFAULT_TEXT_STYLE, EDIT_ERROR_CODES_V2 } from '../project/index.js';
+/** 番号 2 の命令の表。名前と入力は docs/design/project-model-v1.1.md §7。 */
+export const COMMANDS_V2 = createEditV2({ EditError, commands: COMMANDS });
+/** 番号 1 と 2 の両方を扱う履歴。使い方は createHistory と同じ。 */
+export const createProjectHistory = createHistoryFactory({ EditError, defaultLimit: DEFAULT_HISTORY_LIMIT, commands: COMMANDS, commandsV2: COMMANDS_V2 });

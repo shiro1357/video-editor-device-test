@@ -1,0 +1,215 @@
+// 書き出し 1 回（依頼 → 検査に合格したファイル）。DOM に触らない。canvas・エンコーダー・保存先・時計は外から渡す。
+// 音の窓を 1 つ作って渡す → その窓の終わりまで映像を進める、を繰り返す（片方だけ先に溜めない）。
+// 例外は外へ出さない。失敗したら理由（code）を返し、途中のものは全部片付ける。自動でやり直さない。
+import { createClipReader } from '../playback/video-engine.js';
+import { createAudioMixer } from './audio-mix.js';
+import { AUDIO_PIECE_SAMPLES, AUDIO_WINDOW_SAMPLES, CLEANUP_WAIT_MS, JOB_FORMAT, MAX_ENCODE_QUEUE, MAX_PENDING_WRITES, MEMORY_LIMIT_BYTES, NEXT_READER_FRAMES, NEXT_READER_LEAD_US, READER_FRAMES } from './constants.js';
+import { pickVideoConfig } from './encoder-config.js';
+import { createSoundNotes } from './content-check.js';
+import { classify, ExportError } from './errors.js';
+import { createFramePlan } from './frame-plan.js';
+import { estimateBytes, isStandardJob, requiredBytes, validateExportJob } from './job.js';
+import { containerMime } from './output.js';
+import { pickAudioBitrate } from './support.js';
+import { createGate, createStopper } from './stopper.js';
+import { codeOfProblems, judgeOutput, probeFramesFor } from './verify.js';
+
+/**
+ * 編集画面と同じ描き方: 黒で塗る → 比率を保って中央に収める → 回転は VideoSample.draw に 1 回だけ任せる。
+ * @param {any} g 2D の描画先 @param {{width: number, height: number}} canvas @param {any} sample 無ければ黒だけ
+ */
+export function drawPicture(g, canvas, sample) {
+  g.fillStyle = '#000'; g.fillRect(0, 0, canvas.width, canvas.height);
+  if (!sample) return;
+  const k = Math.min(canvas.width / sample.displayWidth, canvas.height / sample.displayHeight), w = sample.displayWidth * k, h = sample.displayHeight * k;
+  sample.draw(g, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+}
+
+/**
+ * @param {{
+ *   job: unknown,
+ *   openSource: (sourceKey: string) => Promise<{video: any, audio: any, close: () => void}>,
+ *   canvas: any, createFrame: (canvas: any, init: {timestamp: number, duration: number}) => any,
+ *   videoEncoder: {isConfigSupported: (c: any) => Promise<any>, create: (init: {output: (chunk: any, meta: any) => void, error: (e: unknown) => void}) => any},
+ *   canEncodeAudio: (codec: string, bitrate: number, audio: {channels: number, sampleRate: number}) => Promise<boolean>,
+ *   createOutput: (o: {stream: any, frameRate: any, audioCodec: string, audioBitrate: number, videoCodec: 'avc'|'hevc', container: 'mp4'|'mov', sampleRate: number}) => any,
+ *   look?: import('./content-check.js').Look,
+ *   inspect: (file: Blob, expected: import('./verify.js').Expected, check: () => void, lookAt: (sample: any) => (number[]|null)) => Promise<import('./verify.js').Actual>,
+ *   store: any, signal: AbortSignal, wasHidden: () => boolean,
+ *   onProgress?: (p: {phase: 'prepare'|'encode'|'finish'|'verify', frames: number, frameCount: number}) => void,
+ *   now?: () => number, pause?: () => Promise<void>, wait?: (ms: number) => Promise<void>,
+ *   audioWindowSamples?: number, testing?: {audioCodec?: string}
+ * }} o
+ *   look: canvas の絵を小さくして読む（無ければ、絵の中身は比べない）。inspect の lookAt: 解読したコマを同じ道筋で小さくする。
+ *   pause: 画面の処理に順番をゆずる。testing.audioCodec: 試験のときだけ、音声の形式を差し替える（AAC のエンコーダーが無い headless Chromium 用）。
+ */
+export async function runExport(o) {
+  const now = o.now || (() => performance.now()), wait = o.wait || (ms => new Promise(r => { setTimeout(r, ms); }));
+  const t0 = now(), stopper = createStopper(), { guard } = stopper;
+  /** 記録のもと @type {any} */
+  const stats = { durationUs: null, frameCount: null, width: null, height: null, frameRate: null, videoBitrate: null, audioBitrate: null, videoCodec: null, hardware: null, audioCodec: null, audioChannels: null, audioSampleRate: null, container: null, clips: null, target: null, bytes: null, elapsedMs: null, clamped: null, maxQueue: 0, verify: null };
+  const onAbort = () => stopper.halt(new ExportError('CANCELLED', '中止'));
+  if (o.signal.aborted) onAbort(); else o.signal.addEventListener('abort', onAbort);
+  /** @param {unknown} e */
+  const failed = e => { const r = classify(e, { aborted: o.signal.aborted, hidden: o.wasHidden() }); stats.elapsedMs = Math.round(now() - t0); return { ok: /** @type {false} */ (false), ...r, stats }; };
+  try {
+    const job = validateExportJob(o.job);
+    const r = await o.store.run(() => exportLocked(job));
+    if (!r.ran) throw new ExportError('BUSY', 'ほかの画面が書き出している');
+    stats.elapsedMs = Math.round(now() - t0);
+    return { ok: /** @type {true} */ (true), output: r.value, stats };
+  } catch (e) { return failed(e); } finally { o.signal.removeEventListener('abort', onAbort); }
+
+  /** @param {import('./job.js').ExportJob} job */
+  async function exportLocked(job) {
+    const { playlist, output: want } = job, plan = createFramePlan(job), { frameCount } = plan;
+    const audioCodec = (o.testing && o.testing.audioCodec) || 'aac';
+    Object.assign(stats, { durationUs: playlist.durationUs, frameCount, width: want.width, height: want.height, frameRate: want.frameRate, videoBitrate: want.video.bitrate, audioCodec, audioChannels: want.audio.channels, audioSampleRate: want.audio.sampleRate, container: want.container, clips: playlist.clips.length });
+    const report = (/** @type {'prepare'|'encode'|'finish'|'verify'} */ phase, /** @type {number} */ frames) => { if (o.onProgress) o.onProgress({ phase, frames, frameCount }); };
+    /** @type {Map<string, any>} */ const sources = new Map();
+    /** @type {Map<number, ReturnType<typeof createClipReader>>} */ const readers = new Map();
+    /** @type {any} */ let encoder = null;
+    /** @type {any} */ let mp4 = null;
+    /** @type {any} */ let file = null;
+    /** @type {ReturnType<typeof createAudioMixer>|null} */ let mixer = null;
+    let done = false;
+    /** 元の動画の失敗に、理由を付ける。 @template T @param {Promise<T>} p */
+    const fromSource = p => guard(p).catch(e => { stopper.check(); throw e instanceof ExportError ? e : new ExportError('SOURCE_FAILED', '元の動画を読めない', e); });
+    try {
+      // ---- 始める前の確かめ ----
+      report('prepare', 0);
+      stopper.check();
+      const config = await guard(pickVideoConfig(want, o.videoEncoder.isConfigSupported));
+      const standard = isStandardJob(job);
+      if (!config) throw new ExportError(standard ? 'VIDEO_ENCODER_UNSUPPORTED' : 'VIDEO_SETTINGS_UNSUPPORTED', '映像のエンコーダーが使えない');
+      stats.videoCodec = config.codec; stats.hardware = config.hardwareAcceleration;
+      const audioBitrate = await guard(pickAudioBitrate(want.audio, audioCodec, o.canEncodeAudio));
+      if (!audioBitrate) throw new ExportError(standard ? 'AUDIO_ENCODER_UNSUPPORTED' : 'AUDIO_SETTINGS_UNSUPPORTED', '音声のエンコーダーが使えない');
+      stats.audioBitrate = audioBitrate;
+      try { file = await o.store.createFile(want.container); } catch (_) { file = null; }
+      stats.target = file ? 'opfs' : 'memory';
+      if (file) {
+        const free = await guard(o.store.freeBytes());
+        if (free !== null && free < requiredBytes(job)) throw new ExportError('NO_SPACE', '空きが足りない');
+      } else if (estimateBytes(job) > MEMORY_LIMIT_BYTES) throw new ExportError('TOO_LARGE_FOR_MEMORY', 'メモリーで作るには大きすぎる');
+      for (const c of playlist.clips) {
+        if (sources.has(c.sourceKey)) continue;
+        const opening = o.openSource(c.sourceKey);
+        // 中止のあとに開き終わったものも閉じる
+        opening.then(s => { if (done) s.close(); else sources.set(c.sourceKey, s); }, () => {});
+        await fromSource(opening);
+      }
+      stopper.check();
+
+      // ---- 準備 ----
+      o.canvas.width = want.width; o.canvas.height = want.height;
+      const g = o.canvas.getContext('2d', { alpha: false });
+      mp4 = o.createOutput({ stream: file ? file.stream : null, frameRate: want.frameRate, audioCodec, audioBitrate, videoCodec: want.video.codec, container: want.container, sampleRate: want.audio.sampleRate });
+      await guard(mp4.start());
+      mixer = createAudioMixer({ playlist, sources, sampleRate: want.audio.sampleRate, channels: want.audio.channels });
+      const gate = createGate(stopper), sounds = createSoundNotes(want.audio.sampleRate, mixer.totalSamples), probeFrames = probeFramesFor(frameCount, plan.firstFrames);
+      /** 確かめるコマの、書き出したときの小さな絵 @type {{frame: number, look: number[]}[]} */ const looks = [];
+      let written = 0, pending = 0, writes = Promise.resolve();
+      encoder = o.videoEncoder.create({
+        output: (chunk, meta) => {
+          pending++;
+          writes = writes.then(() => mp4.addVideo(chunk, meta)).then(() => { written++; pending--; gate.notify(); }, e => { pending--; stopper.halt(e); });
+        },
+        error: e => stopper.halt(new ExportError('FAILED', '映像のエンコードに失敗', e))
+      });
+      encoder.addEventListener('dequeue', gate.notify);
+      encoder.configure(config);
+
+      // ---- 映像と音 ----
+      /** @param {number} i @param {number} sourceUs @param {number} limit */
+      const readerOf = (i, sourceUs, limit) => {
+        let r = readers.get(i);
+        if (!r) { const c = playlist.clips[i]; r = createClipReader(sources.get(c.sourceKey).video, c, sourceUs, limit); readers.set(i, r); r.kick(); }
+        return r;
+      };
+      /** いま canvas に描いてあるもの（同じ絵なら描き直さない） @type {any} */ let drawn = null;
+      let current = -1;
+      /** @param {number} k */
+      async function encodeFrame(k) {
+        const f = plan.at(k), i = f.place.kind === 'clip' ? f.place.clipIndex : -1;
+        /** @type {any} */ let picture = null;
+        if (f.place.kind === 'clip') {
+          if (i !== current) {
+            current = i;
+            for (const [n, r] of [...readers]) if (n !== i) { readers.delete(n); await guard(r.dispose()); }
+          }
+          const reader = readerOf(i, f.place.sourceUs, READER_FRAMES);
+          reader.setLimit(READER_FRAMES);
+          picture = await fromSource(reader.frameAt(f.place.sourceUs));
+          // クリップの中なのに絵が無い: 黒を書いて「できた」と言わない
+          if (!picture) throw new ExportError('SOURCE_FAILED', 'クリップの中のコマが無い');
+        }
+        const next = plan.nextOf(current);
+        if (next && next.tUs - f.tUs <= NEXT_READER_LEAD_US) readerOf(next.clipIndex, next.sourceUs, NEXT_READER_FRAMES);
+        if (k === 0 || picture !== drawn) { drawPicture(g, o.canvas, picture && picture.sample); drawn = picture; }
+        if (o.look && probeFrames.includes(k)) { const look = o.look(o.canvas); if (look) looks.push({ frame: k, look }); }
+        await gate.until(() => encoder.encodeQueueSize < MAX_ENCODE_QUEUE && pending < MAX_PENDING_WRITES);
+        const frame = o.createFrame(o.canvas, { timestamp: f.tUs, duration: f.durationUs });
+        try { encoder.encode(frame, { keyFrame: f.keyFrame }); } finally { frame.close(); }
+        stats.maxQueue = Math.max(stats.maxQueue, encoder.encodeQueueSize);
+      }
+      const windowSamples = o.audioWindowSamples || AUDIO_WINDOW_SAMPLES;
+      let k = 0, rested = now();
+      for (;;) {
+        const w = await fromSource(mixer.next(windowSamples));
+        if (w) sounds.add(w.channels);
+        if (w) for (let a = 0; a < w.channels[0].length; a += AUDIO_PIECE_SAMPLES) await guard(mp4.addAudio(w.channels.map(c => c.subarray(a, a + AUDIO_PIECE_SAMPLES)), w.start + a));
+        const untilUs = mixer.rendered >= mixer.totalSamples ? Infinity : mixer.rendered * 1e6 / want.audio.sampleRate;
+        while (k < frameCount && plan.at(k).tUs < untilUs) {
+          await encodeFrame(k);
+          report('encode', ++k);
+          if (o.pause && now() - rested > 50) { await guard(o.pause()); rested = now(); }
+        }
+        if (untilUs === Infinity) break;
+      }
+      for (const [n, r] of [...readers]) { readers.delete(n); await guard(r.dispose()); }
+
+      // ---- 仕上げ ----
+      report('finish', k);
+      await guard(encoder.flush());
+      await guard(writes);
+      stopper.check();
+      if (written !== frameCount) throw new ExportError('FAILED', 'エンコーダーが出したコマ数が合わない');
+      stats.clamped = mixer.stats().clamped;
+      await guard(mp4.finalize());
+      const made = file ? await guard(file.getFile()) : mp4.blob();
+      // MOV の種類が付かない・違う環境では、付け直す（中身は写さない）。MP4 は今までどおり
+      const blob = want.container === 'mov' && made.type !== containerMime('mov') ? made.slice(0, made.size, containerMime('mov')) : made;
+      stats.bytes = blob.size;
+
+      // ---- 検査（合格するまで、できたと言わない） ----
+      report('verify', k);
+      const expected = { width: want.width, height: want.height, frameRate: want.frameRate, frameCount, durationUs: playlist.durationUs, audioCodec, audioSamples: mixer.totalSamples, probeFrames, looks, sounds: sounds.spots(), ...(job.format === JOB_FORMAT ? {} : { videoCodec: want.video.codec, channels: want.audio.channels, sampleRate: want.audio.sampleRate, container: want.container }) };
+      /** @type {import('./verify.js').Actual} */ let actual;
+      try { actual = await guard(o.inspect(blob, expected, stopper.check, sample => { if (!o.look) return null; drawPicture(g, o.canvas, sample); return o.look(o.canvas); })); } catch (e) { stopper.check(); throw new ExportError('VERIFY_FAILED', 'できたファイルを開けない', e); }
+      const problems = judgeOutput(actual, expected);
+      stats.verify = { ok: problems.length === 0, problems, video: actual.video, audio: actual.audio, decoded: actual.decoded.filter(d => d.ok).length, probes: expected.probeFrames.length };
+      if (problems.length) throw new ExportError(codeOfProblems(problems), '検査に不合格: ' + problems.join());
+      stopper.check();
+      const kept = file;
+      done = true;
+      return { blob, remove: async () => (kept ? kept.remove() : true), exists: async () => (kept ? kept.exists() : true) };
+    } finally {
+      // 片付け。応答が無いものがあっても、残りへ進む
+      const ok = done;
+      done = true;
+      const step = async (/** @type {() => any} */ f) => { try { await Promise.race([Promise.resolve(f()), wait(CLEANUP_WAIT_MS)]); } catch (_) { /* 片付けの失敗は無視 */ } };
+      for (const r of readers.values()) await step(() => r.dispose());
+      readers.clear();
+      if (mixer) { const m = mixer; stats.clamped = m.stats().clamped; await step(() => m.dispose()); }
+      if (encoder) await step(() => { if (encoder.state !== 'closed') encoder.close(); });
+      if (!ok) {
+        if (mp4) await step(() => mp4.cancel());
+        if (file) { await step(() => file.abort()); await step(() => file.remove()); }
+      }
+      for (const s of sources.values()) await step(() => s.close());
+      sources.clear();
+      try { o.canvas.width = 2; o.canvas.height = 2; } catch (_) { /* 絵のメモリーを手放すだけ */ }
+    }
+  }
+}
