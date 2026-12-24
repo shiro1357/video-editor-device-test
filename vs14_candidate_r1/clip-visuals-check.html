@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'none'; connect-src 'none'; font-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>クリップの絵と音の波形の確認（VS-12）</title>
+<link rel="stylesheet" href="./editor/page.css">
+<link rel="stylesheet" href="./clip-visuals/check/check-page.css">
+<script type="module" src="./clip-visuals/check/check-page.js"></script>
+</head>
+<body>
+<main class="below">
+<h1>クリップの絵と音の波形の確認（VS-12）</h1>
+<p class="muted">保存庫の動画から、帯に出す小さな絵と音の波形を作り、かかった時間を測ります。数字を出すだけで、合否は決めません。動画はこの端末の中だけで処理し、外部へは送りません。動画と編集は変わりません。</p>
+<p class="warn">ほかのタブで編集画面を開いているときは、先に閉じてください。画面が黒くなる・固まるなどの異常があれば、ページを閉じて、再試行せずに報告してください。</p>
+<p id="moduleStatus" class="muted">部品を読み込み中…</p>
+
+<section>
+  <h2>1 動画を選ぶ</h2>
+  <p class="muted">「初めから測る」は、この部品が前に覚えた絵と波形だけを消してから測ります（動画と編集は消えません）。「覚えた分を使う」は、前に覚えた絵と波形を使います。測っている途中で止めたり動かしたりすると、まだ測れていない時間は「—」になります。</p>
+  <ul id="storeList" class="store-list"></ul>
+</section>
+
+<section>
+  <h2>2 帯</h2>
+  <p class="muted">指で横に動かせます。2 本の指か、下のボタンで拡大・縮小できます。</p>
+  <canvas id="strip" class="visual-strip" width="16" height="9" aria-label="絵と波形の帯"></canvas>
+  <div class="row">
+    <button type="button" class="btn" id="zoomOutBtn" disabled>縮小</button>
+    <button type="button" class="btn" id="zoomInBtn" disabled>拡大</button>
+    <button type="button" class="btn" id="fitBtn" disabled>全体</button>
+    <button type="button" class="btn" id="pauseBtn" disabled>止める</button>
+    <button type="button" class="btn" id="closeBtn" disabled>片付ける</button>
+  </div>
+  <p id="stateText" class="state" role="status" aria-live="polite">まだ選んでいません。</p>
+</section>
+
+<section>
+  <h2>3 測った時間</h2>
+  <table id="table" class="numbers"></table>
+  <div class="row"><button type="button" class="btn main" id="saveBtn" disabled>JSON を保存</button></div>
+  <p class="muted">記録には、時間・枚数・動画の大きさと長さ・ブラウザーの名前だけが入ります。ファイル名・動画を見分ける番号・絵・音は入りません。</p>
+  <p><a class="btn" href="./index.html">入口へ戻る</a></p>
+</section>
+</main>
+</body>
+</html>

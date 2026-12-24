@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'none'; media-src 'none'; connect-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>動画の明るさの実験（VS-18-color-range-probe）</title>
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<h1>動画の明るさの実験 <small>VS-18-color-range-probe（調査用。製品ではありません）</small></h1>
+<p>同じ絵の動画を 3 通り（A・B・C）の作り方で作り、ほかのアプリで<strong>四角がいくつ見えるか</strong>を数えて比べます。絵はこのページが作ります。外へは何も送りません。</p>
+
+<h2>1. ページの見本</h2>
+<p>黒い帯に、ほんの少し明るい四角が 4 つ。白い帯に、ほんの少し暗い四角が 4 つ。<strong>合わせて 8 つ</strong>あります。画面を明るくして、まずこの見本でいくつ見えるかを数えてください。</p>
+<canvas id="sample" width="1920" height="1080" role="img" aria-label="見本の絵。黒い帯に四角 4 つ、白い帯に四角 4 つ、灰色の階段、肌色・赤・青・緑"></canvas>
+<div id="sampleForm" class="opt"></div>
+
+<h2>2. 動画を 3 本作る（iPad だけ）</h2>
+<p id="blocked" class="warn" hidden></p>
+<p>1 本 8 秒の動画を、1 本ずつ続けて作ります。作っている間は、画面を消したり、別のアプリへ移ったりしないでください。</p>
+<button id="make" type="button" disabled>3 本作る</button>
+<button id="cancel" type="button" disabled>中止</button>
+<p id="status" aria-live="polite">準備しています…</p>
+<div id="alert" class="alert" role="alert" hidden></div>
+<p>3 本とも「ダウンロード」してから、ほかのアプリへ移ってください（動画はこのページを閉じると消えます）。</p>
+<div id="videos"></div>
+
+<h2>3. 見えた数を入れる</h2>
+<p>それぞれのアプリで A・B・C を全画面で開き、<strong>見えた四角の数（0〜8）</strong>と、<strong>ページの見本といちばん同じに見えるもの</strong>を選びます。見ていないアプリは空のままで構いません。入れた内容はこのブラウザーに残ります（iPad と Windows は別々です）。</p>
+<div id="answers"></div>
+
+<h2>4. 結果を保存</h2>
+<button id="save" type="button">JSON を保存</button>
+<button id="copy" type="button">JSON をコピー</button>
+<button id="clear" type="button">入れた結果と数字を消す</button>
+<p id="saveMsg" aria-live="polite"></p>
+<details><summary>JSON の中身を見る</summary><pre id="json"></pre></details>
+<noscript>このページは JavaScript が必要です。</noscript>
+<script type="module" src="page.js"></script>
+</body>
+</html>
