@@ -1,0 +1,15 @@
+// 編集データ（Project Model v1）部品の入口。呼び出し側はここから import する。
+export { ProjectError, PROJECT_ERROR_CODES } from './errors.js';
+export { createSingleClipProject, uniformFrameRateFromIndex } from './create-project.js';
+export { validateProject, canonicalFingerprintKey } from './validate-project.js';
+export { colorInterpretationFromIndex, classifyUnknownColor } from './color-interpretation.js';
+export { opaqueRefProblem } from './opaque-ref.js';
+export { deepFreeze } from './deep-freeze.js';
+// 番号 2（v1.1: 文字・BGM・画像・複数トラック）。validateProject は番号 1 だけのまま。編集の命令と履歴は app/edit-core/index.js から使う。
+export { validateProjectV2, validateAnyProject, FOLLOW_MODES, FONT_IDS, TEXT_ALIGNS, TEXT_LIMITS } from './validate-project-v2.js';
+export { TEXT_RANGES } from './text-rules.js';
+export { migrateProjectToV2, MIGRATION_ERROR_CODES } from './migrate-to-v2.js';
+export { fitFades, ORIGINAL_AUDIO_TRACK_ID } from './linked-audio.js';
+export { mainDurationUs } from './follow-main.js';
+export { createEditV2, DEFAULT_TEXT_STYLE, EDIT_ERROR_CODES_V2 } from './edit-v2.js';
+export { createHistoryFactory } from './edit-history-v2.js';
