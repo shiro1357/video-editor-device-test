@@ -1,0 +1,67 @@
+// クラウド保存（VS-05）の、この端末だけの設定と控え（localStorage）。編集データには入れない。許可（アクセストークン）はここに来ない。
+// - 使うか・クライアント ID・読むまで残すお知らせ・「どの編集がドライブのどのファイルか、最後に合わせた版」。
+// - localStorage が使えない・書けないときは、ページを開いている間だけ覚える（例外を外へ出さない）。
+export const ENABLED_KEY = 'editor.cloud/1';
+export const CLIENT_KEY = 'editor.cloud-client-id/1';
+export const NOTICE_KEY = 'editor.cloud-notice/1';
+export const LINK_PREFIX = 'editor.cloud-link/1:';
+export const SENDS_PREFIX = 'editor.cloud-sending/1:';
+
+/** 残す「送る前の控え」の数（1 つの編集で。係の上限の 2 倍: 2 つのタブの分）。 */
+const SENDS_MAX = 40;
+
+/** クライアント ID の入力の検査。シークレットは受け取らない。 @param {unknown} raw @returns {{ok: true, id: string} | {ok: false, code: 'empty'|'secret'|'format'}} */
+export function checkClientId(raw) {
+  const id = String(raw || '').trim();
+  if (id === '') return { ok: false, code: 'empty' };
+  if (/GOCSPX-/i.test(id)) return { ok: false, code: 'secret' };
+  return /^[0-9]+-[0-9a-z]+\.apps\.googleusercontent\.com$/.test(id) ? { ok: true, id } : { ok: false, code: 'format' };
+}
+
+/**
+ * 端末の控え 1 件。link: 同期の係に渡すもの。sent: link の中身を作り直すための、書いた時刻と位置（分からなければ null）。
+ * at: この端末で、その中身を保存した（クラウドから開いた）時刻。seen: link の版から続けて編集した中身の印（新しいものが後ろ）。端末の枠の中身がここに無ければ、別の流れの内容なので、選んでもらう。ask: 古い内容を開いたので、次に送る前に選んでもらう。
+ * @typedef {{link: any, sent: {savedAtMs: number, timelineUs: number}|null, at: number, seen: string[], ask?: boolean}} LinkRecord
+ */
+const count = (/** @type {any} */ v) => (Number.isSafeInteger(v) && v > 0 ? v : 0);
+/** @param {any} r @param {string} projectId @returns {LinkRecord|null} */
+function checkRecord(r, projectId) {
+  if (!r || typeof r !== 'object' || !r.link || r.link.projectId !== projectId || typeof r.link.id !== 'string' || typeof r.link.version !== 'string') return null;
+  const s = r.sent, sent = s && Number.isSafeInteger(s.savedAtMs) && Number.isSafeInteger(s.timelineUs) && s.timelineUs >= 0 ? { savedAtMs: s.savedAtMs, timelineUs: s.timelineUs } : null;
+  return { link: r.link, sent, at: Number.isFinite(r.at) ? r.at : 0, seen: Array.isArray(r.seen) ? r.seen.filter((/** @type {any} */ x) => typeof x === 'string') : [], ...(r.ask === true ? { ask: true } : {}) };
+}
+
+/** @param {() => {getItem: (k: string) => string|null, setItem: (k: string, v: string) => void, removeItem: (k: string) => void}} getStorage 取り出すだけで例外になる環境があるので関数で受け取る */
+export function createCloudSettings(getStorage) {
+  /** 書けなかったものだけを、開いている間ここに覚える @type {Map<string, string|null>} */ const memory = new Map();
+  const get = (/** @type {string} */ k) => { if (memory.has(k)) return memory.get(k) ?? null; try { return getStorage().getItem(k); } catch (_) { return null; } };
+  const put = (/** @type {string} */ k, /** @type {string|null} */ v) => {
+    try { if (v === null) getStorage().removeItem(k); else getStorage().setItem(k, v); memory.delete(k); } catch (_) { memory.set(k, v); }
+  };
+  const json = (/** @type {string} */ k) => { try { return JSON.parse(get(k) || 'null'); } catch (_) { return null; } };
+  return {
+    enabled: () => get(ENABLED_KEY) === 'on',
+    setEnabled: (/** @type {boolean} */ on) => put(ENABLED_KEY, on ? 'on' : null),
+    /** 覚えたクライアント ID（形が違えば無いものとする）。 */
+    clientId() { const c = checkClientId(get(CLIENT_KEY)); return c.ok ? c.id : null; },
+    /** 形を確かめてから覚える。だめなら覚えない（前のものはそのまま）。 @param {unknown} raw */
+    setClientId(raw) { const c = checkClientId(raw); if (c.ok) put(CLIENT_KEY, c.id); return c; },
+    forgetClientId() { put(CLIENT_KEY, null); },
+    /** 別の端末の保存のお知らせ（読んだと押すまで残す）。 @returns {{copies: number, missing: number, gone?: boolean}|null} */
+    notice() { const n = json(NOTICE_KEY), r = { copies: count(n && n.copies), missing: count(n && n.missing), ...(n && n.gone === true ? { gone: true } : {}) }; return r.copies || r.missing || r.gone ? r : null; },
+    /** @param {{copies: number, missing: number, gone?: boolean}} n */
+    addNotice(n) { const b = this.notice() || { copies: 0, missing: 0 }; put(NOTICE_KEY, JSON.stringify({ copies: b.copies + count(n.copies), missing: b.missing + count(n.missing), ...(n.gone || b.gone ? { gone: true } : {}) })); },
+    clearNotice() { put(NOTICE_KEY, null); },
+    /** @param {string} projectId @returns {LinkRecord|null} */
+    link: projectId => checkRecord(json(LINK_PREFIX + projectId), projectId),
+    /** @param {string} projectId @param {LinkRecord} r */
+    setLink(projectId, r) { put(LINK_PREFIX + projectId, JSON.stringify(r)); },
+    /** 送る前の控え（結果を知らないままの書き込み）。link の控えとは別の名前に置く: link がまだ無い・選び直しを待っているときにも残すため。形の検査は同期の係がする。 @param {string} projectId @returns {any[]} */
+    sends(projectId) { const v = json(SENDS_PREFIX + projectId); return Array.isArray(v) ? v : []; },
+    /** 読み直してから足し引きする（ほかのタブの分を消さない）。 @param {string} projectId @param {{add: any[], drop: any[]}} c */
+    changeSends(projectId, c) {
+      const next = this.sends(projectId).filter(s => s && !c.drop.some(x => x.id === s.id && x.sum === s.sum && x.at === s.at)).concat(c.add);
+      put(SENDS_PREFIX + projectId, next.length ? JSON.stringify(next.slice(-SENDS_MAX)) : null);
+    }
+  };
+}

@@ -1,0 +1,116 @@
+/* 編集画面（VS-02c・VS-02d）。押す所は 44px 以上。1〜4（映像・操作・タイムライン・帯）を 1 画面に収める。数値は実験的な初期値。 */
+:root { color-scheme: light dark; --bg: #f4f4f6; --fg: #1c1c1e; --line: #c4c4ca; --ac: #0a84ff; --clip-a: #3d6fa8; --clip-b: #2f8071; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111113; --fg: #f2f2f4; --line: #48484d; --ac: #4da3ff; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { background: var(--bg); color: var(--fg); }
+body { margin: 0; font-family: system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif; font-size: 16px; line-height: 1.45; -webkit-text-size-adjust: 100%; }
+.work { height: 100vh; height: 100dvh; min-height: 560px; display: flex; flex-direction: column; padding: max(4px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
+.top { flex: none; display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; font-size: 0.9em; }
+.notice { font-weight: 600; }
+.notice.bad { color: #a24a00; }
+@media (prefers-color-scheme: dark) { .notice.bad { color: #ffb066; } }
+.stage { flex: 1 1 0; min-height: 90px; max-height: 40vh; margin: 4px 0; display: flex; gap: 8px; }
+.screen-box { flex: 1 1 0; min-width: 0; position: relative; background: #000; border-radius: 6px; overflow: hidden; }
+.screen-box canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.screen-text { position: absolute; inset: 0; margin: 0; padding: 0 16px; display: flex; align-items: center; justify-content: center; text-align: center; color: #fff; background: #000; }
+.ops { flex: none; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 6px 14px; font: inherit; border: 1px solid var(--line); border-radius: 8px; background: rgba(128, 128, 128, 0.14); color: inherit; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.btn.main { background: #0a66c8; color: #fff; border-color: transparent; }
+#playBtn { min-width: 104px; }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px; cursor: pointer; touch-action: manipulation; }
+.toggle input { width: 24px; height: 24px; }
+.lines { flex: none; display: grid; grid-template-columns: auto 1fr; gap: 0 12px; max-width: 900px; width: 100%; margin: 2px auto; font-size: 0.86em; }
+.line { margin: 0; min-height: 1.45em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hint { opacity: 0.8; }
+.message { grid-column: 1 / -1; font-weight: 600; color: #b00020; }
+@media (prefers-color-scheme: dark) { .message { color: #ff8a8a; } }
+.message.note { color: inherit; }
+.timeline-frame { flex: none; display: block; width: 100%; height: 222px; border: 0; background: transparent; }
+.strip-row { flex: none; }
+.strip { position: relative; height: 60px; overflow: hidden; border-radius: 8px; background: rgba(128, 128, 128, 0.16); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: grab; }
+.strip-layer, .text-layer { position: absolute; inset: 0; }
+.strip-clip, .strip-gap { position: absolute; left: 0; top: 6px; bottom: 6px; overflow: hidden; will-change: transform; }
+.strip-clip { background: var(--clip-a); color: #fff; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.75); }
+.strip-clip.odd { background: var(--clip-b); }
+.strip-clip.selected { box-shadow: inset 0 0 0 4px #ffd60a; }
+.strip-gap { background: repeating-linear-gradient(135deg, transparent 0 6px, rgba(128, 128, 128, 0.45) 6px 9px); }
+.strip-label, .text-label { position: absolute; left: 8px; top: 0; bottom: 0; display: flex; align-items: center; white-space: nowrap; font-size: 0.86em; font-variant-numeric: tabular-nums; pointer-events: none; }
+.strip-clip.selected .strip-label { left: 28px; }
+.strip-gap .strip-label { font-size: 0.8em; }
+/* 帯の絵と波形（VS-15）: 後ろの canvas に地の色・絵・波形を描き、箱は枠と番号だけにする */
+.strip.with-visuals { height: 84px; } /* 絵 32px と波形 40px（strip-visuals.js の LAYOUT） */
+.strip-visuals { position: absolute; left: 0; top: 0; pointer-events: none; }
+.with-visuals .strip-clip, .with-visuals .strip-clip.odd { background: transparent; }
+.with-visuals .strip-clip .strip-label { top: 6px; bottom: auto; height: 18px; padding: 0 5px; border-radius: 4px; background: rgba(0, 0, 0, 0.68); }
+.with-visuals .strip-clip .strip-label:empty { display: none; }
+.strip-handle { position: absolute; left: 0; top: 0; bottom: 0; width: 44px; touch-action: none; cursor: ew-resize; }
+.strip-handle::before { content: ""; position: absolute; top: 9px; bottom: 9px; width: 12px; border-radius: 5px; background: #ffd60a; border: 1px solid #5c4d00; }
+.strip-handle-start::before, .text-handle-start::before, .bgm-handle-start::before { right: 0; }
+.strip-handle-end::before, .text-handle-end::before, .bgm-handle-end::before { left: 0; }
+.strip-playhead, .text-playhead { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ac); pointer-events: none; }
+.below { max-width: 900px; margin: 0 auto; padding: 8px 12px 40px; }
+h2 { font-size: 1.1em; margin: 16px 0 6px; }
+.muted { opacity: 0.78; font-size: 0.92em; }
+.state { font-weight: 600; }
+.warn { border: 2px solid #b80; border-radius: 8px; padding: 8px 12px; background: rgba(187, 136, 0, 0.12); }
+.row { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
+.store-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.store-item { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.store-item .name { flex: 1 1 200px; overflow-wrap: anywhere; }
+.store-item .del-note { flex: 1 1 100%; margin: 0; }
+.store-item a { display: inline-flex; align-items: center; min-height: 44px; }
+.picker { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+progress { width: 100%; max-width: 480px; }
+/* 文字（VS-20）: 映像の横の欄と、クリップの帯の下の 1 段 */
+.screen-box.movable { touch-action: none; cursor: move; }
+.text-panel { flex: 0 0 min(54%, 600px); overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+.text-input { display: block; width: 100%; min-height: 48px; font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; resize: none; }
+.text-row, .text-group { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.text-group { flex-wrap: nowrap; gap: 3px; }
+.text-row { margin-top: 6px; }
+.text-panel .btn { padding: 4px 9px; }
+.text-panel .btn[aria-pressed="true"] { border-color: var(--ac); box-shadow: inset 0 0 0 2px var(--ac); }
+.text-name, .text-size { font-size: 0.8em; opacity: 0.85; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.text-dot { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #888; }
+.text-error { margin: 4px 0 0; font-weight: 600; font-size: 0.9em; color: #b00020; overflow-wrap: anywhere; }
+@media (prefers-color-scheme: dark) { .text-error { color: #ff8a8a; } }
+.text-away, .text-help { margin: 4px 0 0; font-size: 0.86em; }
+.text-help { opacity: 0.78; }
+.text-strip-row { flex: none; height: 48px; padding-top: 4px; }
+.strip.text-strip { height: 44px; }
+.text-clip, .bgm-clip { position: absolute; left: 0; height: 28px; overflow: hidden; will-change: transform; border-radius: 5px; background: #7a4fb0; color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.75); }
+.text-clip.selected, .bgm-clip.selected { z-index: 1; box-shadow: inset 0 0 0 3px #ffd60a; }
+.text-layer, .bgm-layer { isolation: isolate; } /* 選んだ箱の重なり順を、この中だけにする（動かす所・つまみより手前に出さない） */
+.text-body, .bgm-body { position: absolute; left: 0; top: 0; bottom: 0; touch-action: none; cursor: move; }
+.text-empty, .bgm-empty { position: absolute; left: 8px; top: 0; bottom: 0; display: flex; align-items: center; font-size: 0.8em; opacity: 0.6; pointer-events: none; }
+@media (max-width: 640px) { .stage { max-height: none; flex-direction: column; } .text-panel { flex: 0 1 auto; max-height: 45vh; } .screen-box { min-height: 90px; } }
+/* BGM と音量（VS-23）: 文字の帯・欄と同じ形で、色だけを変える */
+.bgm-clip { background: #a8611f; }
+.sound-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; }
+.sound-row { display: grid; grid-template-columns: 9em 1fr 4.2em; gap: 8px; align-items: center; min-height: 44px; font-size: 0.9em; }
+.sound-row input { width: 100%; height: 44px; margin: 0; touch-action: pan-y; }
+.sound-row output { text-align: right; font-variant-numeric: tabular-nums; }
+#soundBtn[aria-pressed="true"] { border-color: var(--ac); box-shadow: inset 0 0 0 2px var(--ac); }
+.bgm-note { grid-column: 1 / -1; font-weight: 600; }
+/* 動画の書き出し（VS-03） */
+.export-box { border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px; margin: 8px 0; }
+.export-overlay { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--bg); overflow: auto; }
+.export-card { width: 100%; max-width: 520px; text-align: center; }
+.export-card progress { height: 20px; }
+.export-percent { margin: 8px 0; font-size: 3.4em; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.btn.export-cancel { min-height: 64px; min-width: 220px; font-size: 1.3em; background: #b00020; }
+/* Google ドライブ（VS-05） */
+/* 上のボタンが出たり消えたりしても、映像と帯の位置がずれないように、高さをとっておく */
+.top:has(#cloudStatus:not([hidden])) { min-height: 48px; }
+.btn.cloud-top { align-self: center; padding: 2px 14px; }
+.cloud-choice { display: grid; grid-template-columns: minmax(180px, auto) 1fr; gap: 4px 12px; align-items: center; margin: 8px 0; }
+.cloud-choice p { margin: 0; }
+@media (max-width: 560px) { .cloud-choice { grid-template-columns: 1fr; } }
+.cloud-pick { display: grid; }
+.cloud-setup summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.cloud-setup summary::before { content: "▸"; margin-right: 6px; }
+.cloud-setup[open] summary::before { content: "▾"; }
+.cloud-id { display: grid; gap: 4px; max-width: 640px; }
+.cloud-id input { font: inherit; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; }
