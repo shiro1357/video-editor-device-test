@@ -1,0 +1,10 @@
+/* 編集の一覧（VS-38）。押す所は 44px 以上。数値は実験的な初期値。 */
+.library-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.library-item { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.library-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.library-name { overflow-wrap: anywhere; }
+.library-badge { font-size: 0.8em; border: 1px solid var(--ac); border-radius: 6px; padding: 0 6px; }
+.library-info { margin: 2px 0; font-size: 0.86em; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.library-warn { margin: 6px 0; }
+.library-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; }
+.library-input { flex: 1 1 200px; min-width: 0; min-height: 44px; font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; }

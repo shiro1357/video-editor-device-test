@@ -1,0 +1,7 @@
+/* 素材をドライブに置く・取り戻す欄（VS-39）。大きさは実験的な初期値。 */
+.drive-media { margin: 12px 0; }
+.drive-media[hidden] { display: none; }
+.drive-media h3 { margin: 0 0 4px; font-size: 1em; }
+.drive-media ul { margin: 4px 0; padding-left: 1.2em; overflow-wrap: anywhere; }
+.drive-media progress { width: 100%; max-width: 640px; }
+.drive-media progress[hidden] { display: none; }
