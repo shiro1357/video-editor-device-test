@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/; style-src 'self' https://accounts.google.com/gsi/; img-src 'self'; media-src 'none'; connect-src https://accounts.google.com/gsi/ https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/ http://127.0.0.1:* https://*.ts.net; font-src 'self'; object-src 'none'; frame-src 'self' https://accounts.google.com/gsi/; worker-src 'self'; manifest-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>新しい編集画面（試作）</title>
+<!-- iPad のホーム画面のアプリで使う指定（入口ページと同じ） -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="動画編集">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1e2024">
+<link rel="icon" type="image/png" sizes="192x192" href="./pwa/icons/icon-192.png">
+<link rel="apple-touch-icon" href="./pwa/icons/apple-touch-icon-180.png">
+<link rel="stylesheet" href="./editor/page.css">
+<link rel="stylesheet" href="./editor/start-panel.css">
+<link rel="stylesheet" href="./editor/drive-media-panel.css">
+<link rel="stylesheet" href="./editor/voice-panel.css">
+<link rel="stylesheet" href="./editor/library-panel.css">
+<link rel="stylesheet" href="./editor/look-panel.css">
+<link rel="stylesheet" href="./editor/speed-panel.css">
+<link rel="stylesheet" href="./ui2/ui2.css">
+<link rel="stylesheet" href="./ui2/audio.css">
+<link rel="stylesheet" href="./ui2/audio-effects.css">
+<link rel="stylesheet" href="./ui2/effects.css">
+<link rel="stylesheet" href="./ui2/keyframes.css">
+<link rel="stylesheet" href="./ui2/export-screen.css">
+<link rel="stylesheet" href="./ui2/project.css">
+<link rel="stylesheet" href="./ui2/fonts.css">
+<link rel="stylesheet" href="./ui2/voicevox.css">
+<link rel="stylesheet" href="./ui2/icons.css">
+<link rel="stylesheet" href="./ui2/layout.css">
+<link rel="stylesheet" href="./ui2/vs77.css">
+<link rel="stylesheet" href="./ui2/tracks.css">
+<link rel="stylesheet" href="./ui2/multi.css">
+<link rel="stylesheet" href="./ui2/mask.css">
+<!-- 今の部品をそのまま読み込み、ui2/shell.js が配置の上の動きだけを足す（VS-54） -->
+<script type="module" src="./editor/page.js"></script>
+<script type="module" src="./ui2/shell.js"></script>
+<script type="module" src="./ui2/basic-panel.js"></script>
+<script type="module" src="./ui2/audio-panel.js"></script>
+<script type="module" src="./ui2/audio-effects.js"></script>
+<script type="module" src="./ui2/reverse.js"></script>
+<script type="module" src="./ui2/effects-panel.js"></script>
+<script type="module" src="./ui2/keyframe-lane.js"></script>
+<script type="module" src="./ui2/export-screen.js"></script>
+<script type="module" src="./ui2/project-panel.js"></script>
+<script type="module" src="./ui2/font-panel.js"></script>
+<script type="module" src="./ui2/preset-panel.js"></script>
+<script type="module" src="./ui2/voicevox-panel.js"></script>
+<script type="module" src="./ui2/props-panel.js"></script>
+<script type="module" src="./ui2/view-tools.js"></script>
+<script type="module" src="./ui2/info-panel.js"></script>
+<script type="module" src="./ui2/media-list.js"></script>
+<script type="module" src="./ui2/overlay-video-panel.js"></script>
+<script type="module" src="./ui2/tracks.js"></script>
+<script type="module" src="./ui2/speed-rate.js"></script>
+<script type="module" src="./ui2/silence-cut.js"></script>
+<script type="module" src="./ui2/multi-select.js"></script>
+<script type="module" src="./ui2/clip-actions.js"></script>
+<script type="module" src="./ui2/mask-panel.js"></script>
+</head>
+<body>
+<div class="work ui2" id="work">
+  <header class="top ui2-top">
+    <button type="button" class="btn" data-open="list" data-icon="back" title="一覧へ戻る" aria-pressed="false">一覧へ戻る</button>
+    <strong class="title ui2-name" id="ui2Name">編集はまだありません</strong>
+    <span class="ui2-spec" id="ui2Spec"></span>
+    <button type="button" class="btn" data-open="settings" data-icon="settings" title="プロジェクト設定" aria-pressed="false">プロジェクト設定</button>
+    <span class="ui2-space"></span>
+    <button type="button" class="btn ui2-alerts-open" id="ui2AlertsOpen" hidden>確認あり</button>
+    <button type="button" class="btn ui2-drive" id="ui2Drive" data-state="off">未接続</button>
+    <button type="button" class="btn" id="undoBtn" data-icon="undo" title="元に戻す" disabled>元に戻す</button>
+    <button type="button" class="btn" id="redoBtn" data-icon="redo" title="やり直す" disabled>やり直す</button>
+    <button type="button" class="btn main" id="ui2Export" disabled>エクスポート</button>
+    <!-- 今の部品が書く状態の文とボタン。見た目は上の「ドライブの状態」に写す -->
+    <span class="ui2-offscreen">
+      <span class="notice" id="saveStatus" role="status" aria-live="polite">この編集はまだありません</span>
+      <span class="notice" id="cloudStatus" role="status" aria-live="polite" hidden></span>
+      <button type="button" class="btn cloud-top" id="cloudTopBtn" hidden tabindex="-1">ログイン</button>
+    </span>
+  </header>
+
+  <nav class="ui2-rail" aria-label="足すもの">
+    <button type="button" class="ui2-rail-btn" data-open="media" data-icon="media" aria-pressed="false">メディア</button>
+    <button type="button" class="ui2-rail-btn" data-open="audio" data-icon="audio" aria-pressed="false">オーディオ</button>
+    <button type="button" class="ui2-rail-btn" data-open="text" data-icon="text" aria-pressed="false">テキスト</button>
+    <button type="button" class="ui2-rail-btn" data-open="graphic" data-icon="graphic" aria-pressed="false">グラフィック</button>
+    <button type="button" class="ui2-rail-btn" data-open="effect" data-icon="effect" aria-pressed="false">エフェクト</button>
+    <button type="button" class="ui2-rail-btn" data-open="transition" data-icon="transition" aria-pressed="false">トランジション</button>
+    <button type="button" class="ui2-rail-btn ui2-voicevox" data-open="voice" data-icon="mic" aria-pressed="false">VOICEVOX</button>
+    <span class="ui2-space"></span>
+    <button type="button" class="ui2-rail-btn" id="ui2Multi" data-icon="multi" aria-pressed="false" disabled>複数選択</button>
+  </nav>
+
+  <div class="ui2-center">
+    <main class="below ui2-drawer" id="below" data-view="">
+      <div class="ui2-drawer-head"><strong id="ui2DrawerName"></strong><button type="button" class="btn" id="ui2DrawerClose">閉じる</button></div>
+
+      <section data-view="audio">
+        <p class="muted">BGM を足します。音量は右の「音」で変えます。</p>
+        <div class="row"><button type="button" class="btn" id="bgmAddBtn" disabled>BGM を足す</button></div>
+      </section>
+      <section data-view="text">
+        <div class="row"><button type="button" class="btn" id="textAddBtn" disabled>文字を足す</button></div>
+        <div id="fontSlot"></div>
+      </section>
+      <section data-view="graphic">
+        <div class="row"><button type="button" class="btn" id="imageAddBtn" disabled>画像を足す</button><button type="button" class="btn" id="photoAddBtn" disabled>写真を重ねる</button></div>
+      </section>
+      <section data-view="voice" id="ui2VoiceView">
+        <div id="vvBox" class="vv-box"></div>
+        <h3>声のファイルを足す</h3>
+        <p class="muted">VOICEVOX などで作った声のファイル（と、同じ名前の .txt）を選んで足します。</p>
+        <div class="row" id="ui2VoiceSlot"></div>
+      </section>
+      <section data-view="transition" id="fxTransition"></section>
+      <section data-view="effect" id="fxEffect"></section>
+      <section data-view="settings">
+        <h2>プロジェクト設定</h2>
+        <p class="muted">解像度などの設定は、まだありません。</p>
+        <div class="row"><a class="btn help-link" href="./guide.html" target="_blank" rel="noopener">使い方</a></div>
+        <div class="row" id="ui2SettingsSlot"><label class="toggle"><input type="checkbox" id="rippleBox" checked> 削除したら自動で詰める</label></div>
+      </section>
+
+<section data-view="media">
+  <h2>素材（この端末の保存庫の動画・音・画像）</h2>
+  <p class="muted">「選ぶ」を押した順に並びます（同じ動画を 2 回選べます。1 回に 5 本まで）。MP4 と MOV（H.264・HEVC）が使えます。HDR の動画と、Windows での HEVC は使えません。動画はこの端末の中で処理します。BGM に使える音は、WAV・MP3・M4A（AAC）です。写真は、JPEG と PNG（動かない画像）が使えます。どれも、自動では外部へ送りません（Google ドライブの欄の「素材をドライブに送る」を押したときだけ送ります）。</p>
+  <ul id="storeList" class="store-list"></ul>
+  <p id="pickText" class="state">まだ選んでいません。</p>
+  <div class="row">
+    <button type="button" class="btn main" id="startBtn" disabled>この動画で始める</button>
+    <button type="button" class="btn" id="appendBtn" disabled>追加（末尾に足す）</button>
+    <button type="button" class="btn" id="clearPickBtn" disabled>選び直す</button>
+    <button type="button" class="btn" id="refreshBtn">一覧を更新</button>
+    <button type="button" class="btn" id="importBtn">動画を取り込む</button>
+    <button type="button" class="btn" id="cancelImportBtn" hidden>取り込みを中止</button>
+  </div>
+  <p id="importText" class="state" role="status" aria-live="polite"></p>
+  <progress id="importBar" max="1" value="0" hidden></progress>
+  <p class="warn">この端末の保存は一時的なものです。大事な編集は、ファイルにも書き出してください。元の動画も別に残してください。</p>
+  <p id="confirmText" class="warn" hidden></p>
+  <p id="materialStatus" class="state" role="status" aria-live="polite"></p>
+  <p id="colorNote" class="warn" hidden></p>
+  <p class="muted">使わない動画・音・画像は、一覧の「消す」を 2 回押すと消えます。容量を見るには <a href="./media-store-probe.html">動画の保存庫の試験ページ</a> を使います。</p>
+</section>
+<section data-view="list">
+  <h2>保存とファイル</h2>
+  <p class="muted">編集は、変えるたびにこの端末に自動で保存されます。</p>
+  <div class="row">
+    <button type="button" class="btn main" id="resumeBtn" hidden>続きを開く</button>
+    <button type="button" class="btn" id="previousBtn" disabled>1 つ前の編集を開く</button>
+    <button type="button" class="btn" id="exportBtn" disabled>編集をファイルに書き出す</button>
+    <button type="button" class="btn" id="openFileBtn">ファイルから開く</button>
+  </div>
+  <p id="fileConfirm" class="warn" hidden></p>
+  <p id="openStatus" class="state" role="status" aria-live="polite"></p>
+  <p class="muted">書き出すファイルに入るのは、切り方・並べ方・入れた文字・BGM の置き方と音量・写真の置き方と大きさ・向きと、見ていた位置だけです。動画と音と写真そのものは入りません。</p>
+  <p class="muted">この端末の保存は、ブラウザーの都合（空きが足りない・長く開かない・サイトのデータを消すなど）で消えることがあります。大事な編集は、ファイルにも書き出してください。</p>
+</section>
+<section id="librarySection" data-view="list">
+  <h2>編集の一覧</h2>
+  <p class="muted">この端末にある編集です。名前を付けて何本でも持てます。消しても、動画とドライブのファイルは消えません。</p>
+  <div class="row">
+    <button type="button" class="btn main" id="libraryNewBtn">新しく作る</button>
+  </div>
+  <div id="librarySplit" class="warn" hidden></div>
+  <p id="libraryStatus" class="state" role="status" aria-live="polite"></p>
+  <p id="libraryEmpty" class="muted">まだ編集はありません。</p>
+  <ul id="libraryList" class="library-list"></ul>
+</section>
+<section id="cloudSection" data-view="drive">
+  <h2>Google ドライブ</h2>
+  <p class="muted">編集を、自分の Google ドライブに自動で控えて、別の端末から開けるようにします。使わなくても、編集・保存・書き出しはできます。</p>
+  <p id="cloudState" class="state">今は使っていません。</p>
+  <p id="cloudDetail" class="muted" hidden></p>
+  <div class="row">
+    <button type="button" class="btn" id="cloudStartBtn">クラウドに保存する</button>
+  </div>
+  <div id="cloudIntro" class="export-box" hidden>
+    <p><strong>送るのは、切り方・並べ方・入れた文字・BGM の置き方と音量・写真の置き方と大きさ・向き・見ていた位置と、同じ動画・音・写真かを確かめるための印（大きさと指紋）だけです。動画・BGM の音・写真そのものは、自動では送りません。「素材をドライブに置く」の「素材をドライブに送る」を押したときだけ送ります。</strong>別の端末で開くときは、同じ動画と音と写真がその端末にも要ります。</p>
+    <p class="muted">始めると、Google のログインの部品を読み込みます。使えるのは、このアプリが作ったファイルだけです。共有のパソコンでは使わないでください。</p>
+    <div class="row">
+      <button type="button" class="btn main" id="cloudEnableBtn">使い始める</button>
+      <button type="button" class="btn" id="cloudIntroCancelBtn">やめる</button>
+    </div>
+  </div>
+  <div id="cloudOn" hidden>
+    <div class="row">
+      <button type="button" class="btn main" id="cloudMainBtn" hidden>ログイン</button>
+      <button type="button" class="btn" id="cloudListBtn" disabled>ドライブから開く</button>
+      <button type="button" class="btn" id="cloudDisableBtn">使うのをやめる</button>
+    </div>
+    <p id="cloudListText" class="muted"></p>
+    <ul id="cloudList" class="store-list"></ul>
+  </div>
+  <div id="driveMedia" class="drive-media" hidden>
+    <h3>素材をドライブに置く</h3>
+    <p class="muted">今の編集が使う動画・BGM・写真を、自分の Google ドライブに置きます。ボタンを押したときだけ送ります（通信量に注意してください）。ドライブのファイルは、このアプリからは消しません。</p>
+    <ul id="driveMediaList"></ul>
+    <p id="driveMediaTotal" class="muted"></p>
+    <p id="driveMediaPhoto" class="warn" hidden></p>
+    <div class="row">
+      <button type="button" class="btn" id="driveMediaSendBtn" disabled>素材をドライブに送る</button>
+      <button type="button" class="btn" id="driveMediaStopBtn" hidden>中止</button>
+    </div>
+    <progress id="driveMediaBar" max="1" value="0" hidden></progress>
+    <p id="driveMediaWhy" class="muted"></p>
+    <p id="driveMediaStatus" class="state" role="status" aria-live="polite"></p>
+  </div>
+  <div id="driveRestore" class="drive-media" hidden>
+    <p>ドライブに置いてある素材は、ここから取り戻せます。同じ中身か確かめてから、この端末の保存庫に入れます。</p>
+    <div class="row">
+      <button type="button" class="btn" id="driveFindBtn" disabled>ドライブにあるか調べる</button>
+      <button type="button" class="btn main" id="driveGetBtn" hidden>ドライブから取り戻す</button>
+      <button type="button" class="btn" id="driveGetStopBtn" hidden>取り戻しを中止</button>
+    </div>
+    <progress id="driveGetBar" max="1" value="0" hidden></progress>
+    <p id="driveGetWhy" class="muted"></p>
+    <p id="driveGetStatus" class="state" role="status" aria-live="polite"></p>
+  </div>
+  <p id="cloudMessage" class="state" role="status" aria-live="polite"></p>
+  <details id="cloudSetup" class="cloud-setup" hidden>
+    <summary>クライアント ID（初めの 1 回だけ）</summary>
+    <p id="cloudIdState" class="muted"></p>
+    <label class="cloud-id">クライアント ID を貼る
+      <input id="cloudIdInput" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="….apps.googleusercontent.com">
+    </label>
+    <p class="muted">この端末のブラウザーの中にだけ覚えます。<strong>シークレット（GOCSPX- で始まるもの）は貼らないでください。</strong></p>
+    <div class="row">
+      <button type="button" class="btn" id="cloudIdSaveBtn">覚える</button>
+      <button type="button" class="btn" id="cloudIdForgetBtn" hidden>クライアント ID を消す</button>
+    </div>
+  </details>
+</section>
+<!-- 新しい書き出し画面（VS-70）。中身は ui2/export-screen.js が作る。下の今の欄は、今の部品が使うので残して、隠す -->
+<section id="ex2Section" data-view="export"></section>
+<section id="exportSection" data-view="export">
+  <h2>動画を書き出す</h2>
+  <p class="muted">今の編集を 1 本の動画（MP4）にします。この端末の中だけで作ります。元の動画と編集は変わりません。</p>
+  <div class="row">
+    <button type="button" class="btn main" id="videoExportBtn" disabled>動画を書き出す</button>
+  </div>
+  <div id="exportPlan" class="export-box" hidden>
+    <p id="exportPlanText" class="state"></p>
+    <p class="muted">書き出している間は、画面をロックせず、ほかのアプリに移らないでください（止まることがあります）。</p>
+    <p id="exportReplaceNote" class="warn" hidden>前に書き出した動画は消えます。要るときは、先にダウンロードしてください。</p>
+    <p id="exportColorNote" class="warn" hidden>色の情報が無い動画があります。今の画面で見えている色のまま書き出します。よければ、もう一度押してください。</p>
+    <div class="row">
+      <button type="button" class="btn main" id="exportStartBtn">書き出しを始める</button>
+      <button type="button" class="btn" id="exportPlanCancelBtn">やめる</button>
+    </div>
+  </div>
+  <div id="exportResult" class="export-box" hidden>
+    <p id="exportResultText" class="state"></p>
+    <div class="row">
+      <button type="button" class="btn main" id="downloadBtn">ダウンロード</button>
+      <button type="button" class="btn" id="videoDeleteBtn">消す</button>
+    </div>
+    <p class="muted">ダウンロードすると「ファイル」アプリのダウンロードに入ります。ダウンロードするまで、このページを閉じないでください（次にページを開くと消えます）。</p>
+  </div>
+  <p id="exportStatus" class="state" role="status" aria-live="polite"></p>
+</section>
+<section data-view="settings">
+  <h2>注意と記録</h2>
+  <p class="muted"><strong>音が出ます。</strong>画面が黒くなる・固まるなどの異常があれば、ページを閉じて、再試行せずに報告してください。色の正確さ・画質は、この画面では確かめていません。</p>
+  <div class="row">
+    <button type="button" class="btn" id="saveBtn">JSON を保存</button>
+    <button type="button" class="btn" id="closeBtn" disabled>片付ける（編集を終える）</button>
+  </div>
+  <p id="resourceText" class="muted"></p>
+  <p class="muted">記録には、操作の種類と回数・できなかった理由・文字と BGM と画像の数・時間・写真を絵にする時間・再生の記録（音の準備の時間・鳴らせなかった量・音の大きさの最大・音の出口を作り直した回数と理由など）・直前に開いていたこのページの再生 20 回分の数字と操作の回数（この端末に控えたもの）・保存と取り込みの回数と時間・動画の書き出しの結果・Google ドライブの使い方（回数・結果・時間）・片付け後の資源だけが入ります（ファイル名・動画と音の中身・編集データ・クリップの位置・入れた文字の文・ログインの許可・クライアント ID は入りません）。</p>
+</section>
+<input type="file" id="videoInput" class="picker" accept="video/mp4,video/quicktime,video/*,.mp4,.mov" tabindex="-1" aria-hidden="true">
+<input type="file" id="relinkInput" class="picker" accept="video/mp4,video/quicktime,video/*,.mp4,.mov" tabindex="-1" aria-hidden="true">
+<input type="file" id="bgmInput" class="picker" accept="audio/*,.mp3,.m4a,.wav" tabindex="-1" aria-hidden="true">
+<input type="file" id="relinkAudioInput" class="picker" accept="audio/*,.mp3,.m4a,.wav" tabindex="-1" aria-hidden="true">
+<input type="file" id="imageInput" class="picker" accept="image/jpeg,image/png,.jpg,.jpeg,.png" tabindex="-1" aria-hidden="true">
+<input type="file" id="photoInput" class="picker" accept="image/jpeg,image/png,.jpg,.jpeg,.png" tabindex="-1" aria-hidden="true">
+<input type="file" id="relinkImageInput" class="picker" accept="image/jpeg,image/png,.jpg,.jpeg,.png" tabindex="-1" aria-hidden="true">
+<input type="file" id="editInput" class="picker" accept="application/json,.json" tabindex="-1" aria-hidden="true">
+    </main>
+
+    <div class="ui2-preview">
+      <div class="stage">
+  <div class="screen-box" id="screenBox">
+    <canvas id="screen" width="16" height="9"></canvas>
+    <p class="screen-text" id="screenText">左の「メディア」で動画を選んで「この動画で始める」を押してください。</p>
+    <!-- 使い始めの案内（VS-36）。編集を開いていないあいだだけ出る。中身は editor/start-panel.js -->
+    <div class="start-panel" id="startPanel" hidden>
+      <button type="button" class="btn main start-big" id="startPickBtn">① 動画を選ぶ</button>
+      <button type="button" class="btn main start-big" id="startGoBtn" hidden>② この動画で始める</button>
+      <p id="startOld" hidden>前に取り込んだ動画は、左の「メディア」で選べます。</p>
+      <p id="startConfirm" class="warn" hidden></p>
+      <p id="startStatus" class="state" role="status" aria-live="polite"></p>
+      <progress id="startBar" max="1" value="0" hidden></progress>
+      <button type="button" class="btn" id="startCancelBtn" hidden>取り込みを中止</button>
+      <button type="button" class="btn" id="startMissingBtn" hidden>足りない素材を選び直す</button>
+      <div class="row">
+        <button type="button" class="btn" id="startResumeBtn" hidden>続きを開く</button>
+        <button type="button" class="btn" id="startFileBtn">ファイルから開く</button>
+        <button type="button" class="btn" id="startDriveBtn">ドライブから開く</button>
+      </div>
+    </div>
+  </div>
+      </div>
+    <div class="ui2-alerts" id="ui2Alerts" hidden>
+      <div class="ui2-drawer-head"><strong>確認してください</strong><button type="button" class="btn" id="ui2AlertsClose">閉じる</button></div>
+<section id="conflictBox" class="warn" hidden>
+  <h2>別の画面でこの編集が保存されています</h2>
+  <p>どちらを残すか選ぶまで、この画面の自動保存は止めています（編集は続けられます）。「この画面の内容を残す」を押すと、保存されている方は「1 つ前の編集」に移り、前にあった「1 つ前の編集」は消えます。</p>
+  <div class="row">
+    <button type="button" class="btn main" id="keepMineBtn">この画面の内容を残す</button>
+    <button type="button" class="btn" id="takeSavedBtn">保存されている方を開く</button>
+  </div>
+  <p id="takeConfirm" class="state" hidden>この画面の内容は消えます。よければ、もう一度押してください。</p>
+</section>
+<section id="cloudConflictBox" class="warn" hidden>
+  <h2>ドライブの保存とぶつかりました</h2>
+  <p id="cloudConflictText"></p>
+  <p>選ぶまで、この編集はドライブに送りません（編集と、この端末への保存は続きます）。</p>
+  <div id="cloudPick" class="cloud-pick" role="radiogroup" aria-label="ドライブのファイル"></div>
+  <div class="cloud-choice" id="cloudChoice-keep-mine"><button type="button" class="btn main" id="cloudChoiceBtn-keep-mine">この端末の内容を残す</button><p id="cloudChoiceText-keep-mine"></p></div>
+  <div class="cloud-choice" id="cloudChoice-open-cloud"><button type="button" class="btn" id="cloudChoiceBtn-open-cloud">ドライブの内容を開く</button><p id="cloudChoiceText-open-cloud"></p></div>
+  <div class="cloud-choice" id="cloudChoice-keep-both"><button type="button" class="btn" id="cloudChoiceBtn-keep-both">両方残す</button><p id="cloudChoiceText-keep-both"></p></div>
+</section>
+<section id="cloudNoticeBox" class="warn" hidden>
+  <h2>別の端末の保存と重なりました</h2>
+  <p id="cloudNoticeText"></p>
+  <div class="row"><button type="button" class="btn" id="cloudNoticeBtn">読みました</button></div>
+</section>
+<section id="missingBox" class="warn" hidden>
+  <h2>素材が足りません</h2>
+  <p>この編集で使っている次の素材（動画・音・画像）が、この端末の保存庫にありません。同じものを選び直すと、続きを開けます。</p>
+  <ul id="missingList" class="store-list"></ul>
+  <div class="row">
+    <button type="button" class="btn main" id="relinkBtn">動画を選び直す</button>
+    <button type="button" class="btn main" id="relinkAudioBtn" hidden>音を選び直す</button>
+    <button type="button" class="btn main" id="relinkImageBtn" hidden>画像を選び直す</button>
+    <button type="button" class="btn" id="cancelMissingBtn">やめる</button>
+  </div>
+  <p>iPad では、写真アプリから選ぶと中身が変わり、同じ動画と見なされないことがあります。「ファイル」から選んでください。</p>
+</section>
+    </div>
+      <div class="ui2-toast">
+        <p class="line message" id="message" role="status" aria-live="polite"></p>
+        <p class="line hint" id="hintText"></p>
+        <p class="line bgm-note" id="bgmNote" hidden></p>
+      </div>
+      <div class="ui2-transport">
+        <span class="ui2-time" id="ui2Time">00:00:00 / 00:00:00</span>
+        <p class="line info" id="infoText">クリップがありません。</p>
+        <span class="ui2-group ui2-playgroup">
+          <button type="button" class="btn" id="ui2Back" data-icon="prev" title="1 フレーム戻る" aria-label="1 フレーム戻る" disabled><span>◀ 1</span></button>
+          <button type="button" class="btn main" id="playBtn" data-icon="play" disabled>再生</button>
+          <button type="button" class="btn" id="ui2Forward" data-icon="next" aria-label="1 フレーム進む" disabled><span>1 ▶</span></button>
+        </span>
+        <span class="ui2-group ui2-zoomgroup" role="group" aria-label="タイムラインの拡大率">
+          <button type="button" class="btn" id="ui2ZoomOut" aria-label="タイムラインを縮小" disabled>－</button>
+          <span class="ui2-zoom-name">拡大率</span>
+          <button type="button" class="btn" id="ui2ZoomIn" aria-label="タイムラインを拡大" disabled>＋</button>
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <aside class="ui2-props" id="ui2Props" aria-label="編集">
+    <div class="ui2-props-in">
+      <div class="ui2-order" role="group" aria-label="順番">
+        <button type="button" class="btn" id="prevBtn" disabled>◀ 前へ</button>
+        <button type="button" class="btn" id="nextBtn" disabled>後ろへ ▶</button>
+      </div>
+  <div class="text-panel" id="textPanel" role="group" aria-label="選んでいる文字" hidden>
+    <textarea id="textInput" class="text-input" rows="2" aria-label="文字の文" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <p id="textError" class="text-error" role="status" aria-live="polite" hidden></p>
+    <p id="textAway" class="text-away" hidden>今の位置では出ていません。<button type="button" class="btn" id="textGoBtn">出る所へ</button></p>
+    <div class="text-row">
+      <button type="button" class="btn main" id="textDoneBtn">決定</button>
+      <span class="text-group"><button type="button" class="btn" id="textSmallBtn" aria-label="文字を小さく">小</button><span id="textSize" class="text-size"></span><button type="button" class="btn" id="textLargeBtn" aria-label="文字を大きく">大</button></span>
+      <span class="text-group" id="textColors" role="group" aria-label="色"></span>
+      <span class="text-group" id="textStrokes" role="group" aria-label="縁取り"><span class="text-name">縁</span></span>
+      <span class="text-group" id="textAligns" role="group" aria-label="そろえ"><span class="text-name">そろえ</span></span>
+      <span class="text-group" id="textPlaces" role="group" aria-label="位置"><span class="text-name">位置</span></span>
+      <button type="button" class="btn" id="textDeleteBtn">文字を消す</button>
+    </div>
+    <p class="text-help">位置は、映像の上を指で動かしても変えられます。</p>
+  </div>
+  <div class="text-panel sound-panel" id="soundPanel" role="group" aria-label="音" hidden>
+    <div id="bgmBox" hidden>
+      <div class="sound-head"><strong id="bgmName">BGM</strong><button type="button" class="btn" id="bgmDeleteBtn">BGM を消す</button></div>
+      <p id="bgmSilent" class="text-away" hidden><span id="bgmSilentText"></span><button type="button" class="btn" id="bgmToStartBtn" hidden>動画の中へ動かす</button></p>
+      <label class="sound-row"><span>音量</span><input type="range" id="bgmGain" min="0" step="1"><output id="bgmGainText"></output></label>
+      <label class="sound-row"><span>始まりのフェード</span><input type="range" id="bgmFadeIn" min="0" step="0.5"><output id="bgmFadeInText"></output></label>
+      <label class="sound-row"><span>終わりのフェード</span><input type="range" id="bgmFadeOut" min="0" step="0.5"><output id="bgmFadeOutText"></output></label>
+    </div>
+    <div class="sound-head"><strong>動画の音</strong><label class="toggle"><input type="checkbox" id="videoMute"> 消音</label><button type="button" class="btn" id="soundCloseBtn">閉じる</button></div>
+    <label class="sound-row"><span>音量</span><input type="range" id="videoGain" min="0" step="1"><output id="videoGainText"></output></label>
+    <p class="text-help">動画の音の音量と消音は、全部の場面にいっぺんに効きます。</p>
+    <p class="text-help">1 つの場面や 1 つの音だけを変えるときは、下の「オーディオ」の欄を使います。</p>
+    <button type="button" class="btn" id="bgmPickSilentBtn" hidden>動画の後ろに出た BGM を選ぶ</button>
+  </div>
+  <!-- 基本の編集（VS-65）。中身のつまみは ui2/basic-panel.js が作る -->
+  <div class="text-panel basic-panel" id="basicPanel" role="group" aria-label="基本の編集" hidden>
+    <strong id="basicName">基本の編集</strong>
+    <h3>トランスフォーム</h3>
+    <div id="basicTransform"></div>
+    <div class="bx-buttons"><button type="button" class="btn" id="bxFlipH" aria-pressed="false">左右反転</button><button type="button" class="btn" id="bxFlipV" aria-pressed="false">上下反転</button></div>
+    <div class="bx-buttons" role="group" aria-label="画面への合わせ方（全部の場面）"><button type="button" class="btn" id="bxFit" aria-pressed="false">フィット</button><button type="button" class="btn" id="bxFill" aria-pressed="false">フィル</button></div>
+    <p class="text-help">フィットとフィルは、全部の場面に効きます。</p>
+    <h3>不透明度</h3>
+    <div id="basicOpacity"></div>
+    <h3>切り抜き</h3>
+    <div id="basicCrop"></div>
+    <h3>カラー調整</h3>
+    <div id="basicColor"></div>
+    <div class="bx-buttons"><button type="button" class="btn" id="bxLookReset" disabled>反転・切り抜き・色を戻す</button></div>
+  </div>
+  <!-- 重ねた写真（VS-47） -->
+  <div class="text-panel sound-panel" id="photoPanel" role="group" aria-label="重ねた写真" hidden>
+    <div class="sound-head"><strong id="photoName">重ねた写真</strong><button type="button" class="btn" id="photoDeleteBtn">この写真を消す</button><button type="button" class="btn" id="photoCloseBtn">閉じる</button></div>
+    <p id="photoAway" class="text-away" hidden>今の位置では出ていません。<button type="button" class="btn" id="photoGoBtn">出る所へ</button></p>
+    <label class="sound-row"><span>大きさ</span><input type="range" id="photoSize" step="1"><output id="photoSizeText"></output></label>
+    <p class="text-help">位置は、映像の上を指で動かして変えます。出る時刻と長さは、写真の帯で変えます。</p>
+  </div>
+  <!-- 速さ（VS-45） -->
+  <div class="text-panel sound-panel" id="speedPanel" role="group" aria-label="速さ" hidden>
+    <div class="sound-head"><strong id="speedName">速さ</strong><span id="speedSilent" class="text-away" hidden></span><button type="button" class="btn" id="speedCloseBtn">閉じる</button></div>
+    <div class="speed-buttons" role="group" aria-label="速さを選ぶ">
+      <button type="button" class="btn" id="speed05" aria-pressed="false">0.5 倍</button>
+      <button type="button" class="btn" id="speed1" aria-pressed="false">1 倍</button>
+      <button type="button" class="btn" id="speed2" aria-pressed="false">2 倍</button>
+      <button type="button" class="btn" id="speed4" aria-pressed="false">4 倍</button>
+    </div>
+    <p class="text-help">BGM・声・文字の速さは変わりません。1 倍に戻すと、この場面の音の音量とフェードは初めの値になります。</p>
+  </div>
+  <!-- 見せ方（VS-40） -->
+  <div class="text-panel sound-panel look-panel" id="lookPanel" role="group" aria-label="見せ方" hidden>
+    <div class="sound-head"><strong id="lookName">見せ方</strong><button type="button" class="btn" id="lookCloseBtn">閉じる</button></div>
+    <p id="lookAway" class="text-away" hidden>今の位置では出ていません。<button type="button" class="btn" id="lookGoBtn">出る所へ</button></p>
+    <label class="sound-row"><span>大きさ</span><input type="range" id="lookScale" step="1"><output id="lookScaleText"></output></label>
+    <label class="sound-row"><span>左右</span><input type="range" id="lookX" step="1"><output id="lookXText"></output></label>
+    <label class="sound-row"><span>上下</span><input type="range" id="lookY" step="1"><output id="lookYText"></output></label>
+    <label class="sound-row"><span>回転</span><input type="range" id="lookRot" step="1"><output id="lookRotText"></output></label>
+    <button type="button" class="btn" id="lookResetBtn">元に戻す形にする</button>
+    <div class="look-toggles"><label class="toggle"><input type="checkbox" id="lookFadeIn"> 始まりを暗くから</label><label class="toggle"><input type="checkbox" id="lookFadeOut"> 終わりを暗く</label><label class="toggle"><input type="checkbox" id="lookCrossfade"> 前の場面とだんだん混ぜる</label></div>
+  </div>
+  <!-- オーディオ（VS-67）。中身は ui2/audio-panel.js が作る -->
+  <div class="text-panel audio-panel" id="clipAudioPanel" role="group" aria-label="オーディオ" hidden></div>
+  <!-- 自分の設定（VS-72）。中身は ui2/preset-panel.js が作る -->
+  <div id="presetSlot"></div>
+    </div>
+  </aside>
+
+  <div class="ui2-side">
+    <button type="button" class="ui2-rail-btn" id="ui2EditBtn" data-icon="edit" aria-pressed="false">編集</button>
+    <button type="button" class="btn ui2-rail-btn" id="lookBtn" data-icon="look" aria-pressed="false" disabled>見せ方</button>
+    <button type="button" class="btn ui2-rail-btn" id="soundBtn" data-icon="sound" aria-pressed="false" disabled>音</button>
+    <button type="button" class="btn ui2-rail-btn" id="speedBtn" data-icon="speed" aria-pressed="false" disabled>速さ</button>
+    <span class="ui2-space"></span>
+    <div class="ui2-meter" role="img" aria-label="音量メーター（左・右。再生中に動きます）" title="音量メーター（再生中に動きます）"><i><b></b></i><i><b></b></i><ol aria-hidden="true"><li>0</li><li>-12</li><li>-24</li><li>-36</li><li>-48</li><li>-60</li></ol><span>L　R</span></div>
+    <button type="button" class="btn ui2-rail-btn" id="soundResetBtn" data-icon="mute">音が出<br>ないとき</button>
+  </div>
+
+  <div class="ui2-timeline">
+    <div class="ui2-tl-top"><button type="button" class="btn ui2-key" id="ui2KeyBtn" data-icon="keyframe" disabled>キーフレーム</button></div>
+    <div class="ui2-tl-body">
+    <iframe id="timelineFrame" class="timeline-frame" src="./timeline/timeline_only.html" title="タイムライン" scrolling="no"></iframe>
+    <div class="strip-row"><div class="strip" id="strip" role="group" aria-label="クリップの帯"></div></div>
+    <div class="text-strip-row" id="textRow" hidden><div class="strip text-strip" id="textStrip" role="group" aria-label="文字の帯"></div></div>
+    <div class="text-strip-row" id="bgmRow" hidden><div class="strip text-strip bgm-strip" id="bgmStrip" role="group" aria-label="BGM の帯"></div></div>
+    <div class="text-strip-row" id="photoRow" hidden><div class="strip text-strip photo-strip" id="photoStrip" role="group" aria-label="重ねた写真の帯"></div></div>
+  <div class="voice-block">
+    <button type="button" class="btn" id="voiceAddBtn" disabled>声・効果音を足す</button>
+    <div class="text-strip-row" id="voiceRow" hidden><div class="strip text-strip voice-strip" id="voiceStrip" role="group" aria-label="声・効果音の帯"></div></div>
+    <div class="text-panel voice-panel" id="voicePanel" role="group" aria-label="声・効果音" hidden>
+      <div id="voiceWork" hidden>
+        <p id="voiceWorkText" class="voice-line" role="status" aria-live="polite"></p>
+        <button type="button" class="btn" id="voiceCancelBtn">中止</button>
+      </div>
+      <div id="voiceNotice" hidden>
+        <div class="sound-head"><strong id="voiceNoticeHead"></strong><button type="button" class="btn" id="voiceNoticeCloseBtn">閉じる</button></div>
+        <ul id="voiceNoticeList" class="voice-list"></ul>
+        <div id="voiceCreditBox">
+          <p class="voice-line">VOICEVOX の声を使ったときは、クレジットの表記が要ります（声ごとの利用規約も確かめてください）。要るときだけ、声の名前を入れて押してください。</p>
+          <div class="voice-credit">
+            <input type="text" id="voiceCreditInput" aria-label="声の名前（2 人以上は「、」で区切る）" placeholder="例: ずんだもん、四国めたん" autocomplete="off">
+            <button type="button" class="btn" id="voiceCreditBtn">クレジットを足す</button>
+          </div>
+          <p id="voiceCreditText" class="voice-line" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+      <div id="voiceEditBox" hidden>
+        <div class="sound-head"><strong id="voiceName">声</strong><button type="button" class="btn" id="voiceDeleteBtn">この声を消す</button><button type="button" class="btn" id="voiceCloseBtn">閉じる</button></div>
+        <p id="voiceTime" class="voice-line"></p>
+        <label class="sound-row"><span>音量</span><input type="range" id="voiceGain" min="0" step="1"><output id="voiceGainText"></output></label>
+        <p class="text-help">声の帯で、端をつまむと長さ、真ん中をつかむと位置が変わります。文字は自動では動きません。</p>
+      </div>
+    </div>
+    <input type="file" id="voiceInput" class="picker" accept="audio/*,.mp3,.m4a,.wav,.txt,text/plain" multiple tabindex="-1" aria-hidden="true">
+  </div>
+    </div>
+    <div class="ui2-tools" role="toolbar" aria-label="タイムラインの操作">
+      <button type="button" class="ui2-tool" id="ui2Copy" data-icon="copy" disabled>コピー</button>
+      <button type="button" class="ui2-tool" id="ui2Paste" data-icon="paste" disabled>ペースト</button>
+      <button type="button" class="ui2-tool" id="ui2Duplicate" data-icon="duplicate" disabled>複製</button>
+      <button type="button" class="ui2-tool" id="ui2Link" data-icon="link" disabled>リンク</button>
+      <button type="button" class="ui2-tool" id="ui2CutHead" data-icon="cuthead" disabled>先頭<br>カット</button>
+      <button type="button" class="ui2-tool ui2-split" id="splitBtn" data-icon="split" disabled>分割</button>
+      <button type="button" class="ui2-tool" id="ui2CutTail" data-icon="cuttail" disabled>末尾<br>カット</button>
+      <button type="button" class="ui2-tool" id="ui2ToHead" data-icon="tohead" disabled>ヘッドへ<br>移動</button>
+      <button type="button" class="ui2-tool" id="ui2Freeze" data-icon="freeze" disabled>フリーズ</button>
+      <button type="button" class="ui2-tool" id="deleteBtn" data-icon="delete" disabled>削除</button>
+      <button type="button" class="ui2-tool" id="ui2MultiDelete" data-icon="delete" hidden>削除</button>
+      <button type="button" class="ui2-tool" id="ui2ClipSave" data-icon="clipsave" disabled>クリップ<br>保存</button>
+    </div>
+  </div>
+</div>
+<div id="exportOverlay" class="export-overlay" role="dialog" aria-modal="true" aria-labelledby="exportTitle" hidden>
+  <div class="export-card">
+    <h2 id="exportTitle">動画を書き出しています</h2>
+    <p id="exportPercent" class="export-percent">0 %</p>
+    <progress id="exportBar" max="1" value="0"></progress>
+    <p id="exportRemain" class="state"></p>
+    <p class="warn">画面をロックしない・ほかのアプリに移らないでください。</p>
+    <p id="exportStalled" class="warn" hidden>30 秒のあいだ進んでいません。このまま待つか、「中止」を押してください。</p>
+    <button type="button" class="btn main export-cancel" id="exportCancelBtn">中止</button>
+  </div>
+</div>
+</body>
+</html>

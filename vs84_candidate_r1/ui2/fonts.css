@@ -1,0 +1,14 @@
+/* フォントの欄と、自分の設定の欄（VS-72）。色は ui2.css の値を使う。大きさは「実験的な初期値」（押す所は 44px 以上）。 */
+#fontSlot h3 { margin: 12px 0 4px; font-size: 13px; }
+.font-list { display: flex; flex-direction: column; gap: 4px; }
+.ui2 .font-item { min-height: 44px; text-align: left; overflow-wrap: anywhere; }
+.ui2-toast p#fontAlert[hidden] { display: none; }
+.ui2 .preset-panel input[type="text"] { display: block; width: 100%; box-sizing: border-box; min-height: 44px; margin: 6px 0; padding: 2px 6px; border: 1px solid var(--edge); border-radius: 4px; background: var(--p2); color: var(--fg); font: inherit; font-size: 16px; }
+.preset-items { display: grid; grid-template-columns: 1fr 1fr; gap: 0 6px; }
+.preset-check { display: flex; align-items: center; gap: 4px; min-height: 44px; font-size: 12px; }
+.preset-check[hidden] { display: none; }
+.preset-check input { width: 20px; height: 20px; flex: none; }
+.preset-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.preset-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px 0; border-top: 1px solid var(--line); }
+.preset-name { flex: 1 1 100%; overflow-wrap: anywhere; font-size: 13px; }
+.ui2 .preset-list .btn { flex: 1; min-height: 44px; }

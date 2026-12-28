@@ -1,0 +1,32 @@
+/* 確認用ページ（app/timeline-preview-check.html）の見た目。iPad のタッチで押しやすい大きさにする。 */
+:root { color-scheme: light dark; --gap: 12px; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 12px; font-family: system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif; font-size: 17px; line-height: 1.5; -webkit-text-size-adjust: 100%; }
+h1 { font-size: 1.3em; margin: 0 0 8px; }
+h2 { font-size: 1.1em; margin: 20px 0 8px; }
+section { max-width: 960px; }
+.notice { border: 2px solid #c60; border-radius: 8px; padding: 8px 12px; background: rgba(204, 102, 0, 0.08); }
+.notice p { margin: 4px 0; }
+.muted { opacity: 0.75; font-size: 0.95em; }
+.row { display: flex; flex-wrap: wrap; gap: var(--gap); align-items: center; margin: 8px 0; }
+.choices { display: flex; flex-wrap: wrap; gap: var(--gap); }
+.choice { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 16px; border: 1px solid #888; border-radius: 8px; cursor: pointer; }
+.choice input { width: 24px; height: 24px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; min-width: 48px; padding: 8px 18px; font-size: 1em; border: 1px solid #666; border-radius: 8px; background: rgba(128, 128, 128, 0.12); color: inherit; cursor: pointer; touch-action: manipulation; }
+.btn:disabled, .file-btn.disabled { opacity: 0.4; cursor: not-allowed; }
+.file-btn input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.file-btn { position: relative; }
+/* 映像を見ながらタイムラインを動かせるよう、映像の高さは画面の約 3 割までにする（映像・再生ボタン・タイムラインが同時に画面に入る） */
+.video-box { width: 100%; max-width: 960px; aspect-ratio: 16 / 9; max-height: 32vh; min-height: 140px; background: #000; border-radius: 6px; overflow: hidden; }
+.video-box video { width: 100%; height: 100%; object-fit: contain; display: block; }
+/* タイムラインの枠。高さは、ページが中身に合わせて直す（この値は最初の高さ）。中身が切れないよう、小さくしすぎない */
+.timeline-frame { display: block; width: 100%; max-width: 960px; height: 340px; border: 1px solid #8886; border-radius: 8px; background: transparent; }
+.state { font-weight: bold; }
+.reason { border: 2px solid #c00; border-radius: 8px; padding: 8px 12px; background: rgba(204, 0, 0, 0.08); }
+.warning { border: 2px solid #b80; border-radius: 8px; padding: 8px 12px; background: rgba(187, 136, 0, 0.12); font-weight: bold; }
+table { border-collapse: collapse; }
+.info th, .info td { border: 1px solid #8884; padding: 6px 10px; text-align: left; vertical-align: top; }
+.info th { white-space: nowrap; }
+.cls-exact { color: #080; }
+.cls-bad { color: #c00; font-weight: bold; }
+textarea { width: 100%; max-width: 960px; height: 12em; font-family: ui-monospace, monospace; font-size: 0.85em; }
