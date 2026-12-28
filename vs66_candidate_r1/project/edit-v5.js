@@ -1,0 +1,1071 @@
+// 新しい画面のボタンが呼ぶ編集の命令（VS-57）。画面・描画・音は作らない。仕様: docs/design/project-model-v1.4-commands.md
+// 決まりは edit-v2.js と同じ: 渡された編集データを書き換えない。検査に通った新しい編集データだけを返し、revision は 1 つだけ進む（元に戻す 1 回で戻る）。
+// 番号 1 の編集データは、migration を渡すと番号 2 に移してから変える。新しい ID は呼び出し側が渡す（貼付け・複製・無音の削除は、決まった作り方で作れる）。
+// edit-v2.js の内側の部品（開く・しまう・場面の始末）は、引数の kit で受け取る。使うのは createEditV2 だけ。
+// 数値は、どれも「実験的な初期値」で、ユーザーの承認済みの値ではない。
+
+import { ORIGINAL_AUDIO_TRACK_ID, addAudioTrack, allClips, fitFades, fitSceneFades, newClipIdFor, newGroupId, newTrackId, linkedAudioTimes, originalAudioTrack, rebuildLinkedAudio, sameValue, sortByStart, splitLinkedAudio } from './linked-audio.js';
+import { addOverlayTrack, addTextTrack, fits, mainDurationUs, overlayTracks, separateOverlaps } from './follow-main.js';
+import { AUDIO_EXTRA_KEYS, COLOR_KEYS, KEYFRAME_PROPERTIES, PICTURE_EXTRA_KEYS, fitAnimation, sampleKeyframes, scaleClipTimes, shiftClipTimes } from './v5.js';
+import { speedOf, timelineLengthFor } from './speed.js';
+import { CROSSFADE_US } from './crossfade.js';
+
+/** この部品で増えた「できない理由」（EditError の code）。 */
+export const EDIT_ERROR_CODES_V5 = Object.freeze([
+  'TRACK_LOCKED',            // ロックした段は変えられない
+  'NO_AUDIO',                // その動画の場面に、組の音が無い（音の無い動画・1 倍でない速さ・分けた音）
+  'KEYFRAME_NOT_FOUND',
+  'KEYFRAME_EXISTS',         // 動かす先の時刻に、別の点がある
+  'ANIMATION_TOO_LONG',      // 始まりと終わりの動きの合計が、クリップより長い
+  'VOICE_GROUPED',           // 声と字幕の組は、そのままでは分けられない（先に組を解く）
+  'VOICE_GROUP_NOT_FOUND',
+  'LINK_MISMATCH',           // その映像と音は、組にできる形でない
+  'CHARACTER_NOT_FOUND',
+  'MARKER_NOT_FOUND'
+]);
+
+/** 無音をまとめて削除するとき、1 回に渡せる区間の数の上限。 */
+export const SILENCE_RANGE_LIMIT = 500;
+const CLIPBOARD_FORMAT = 'clip-clipboard/1';
+const LOOK_OBJECTS = ['crop', 'color', 'mask', 'chromaKey', 'mosaic', 'blur'];
+const TRANSFORM_PATCH = ['positionX', 'positionY', 'scaleX', 'scaleY', 'rotationDeg', 'opacity'];
+const AUDIO_SETTINGS = ['gain', 'pan', 'fadeInUs', 'fadeOutUs', 'muted', ...AUDIO_EXTRA_KEYS];
+
+/** @param {unknown} v @returns {v is Record<string, any>} */
+const isObj = v => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** @template T @param {T} v @returns {T} */
+const copy = v => JSON.parse(JSON.stringify(v));
+const lengthOf = (/** @type {any} */ c) => c.timelineEndUs - c.timelineStartUs;
+
+/** @param {any} kit */
+export function createEditV5(kit) {
+  const { EditError, commands, v2, grid, open, finish, settle, unfold, fold, shadowOf, sceneOf, speedInput, linkCrossfade, normalizeFades, requireInt, requireId, requireKeys, requireNewClipId, useAsset, requireInsideMain, guardEffects, overlayClips, limits } = kit;
+  /** @param {string} code @param {string} msg @param {Record<string, unknown>} [d] */
+  const fail = (code, msg, d) => new EditError(code, msg, d);
+
+  // ---------------------------------------------------------------- 共通
+
+  /** クリップを、どの段からでも探す。kind は 'main'（主の場面）・'video'（重ねた映像）・'text'・'audio'。 @param {any} seq @param {unknown} clipId */
+  function findAny(seq, clipId) {
+    const id = requireId(clipId, 'clipId');
+    for (const [kind, tracks] of /** @type {const} */ ([['video', seq.videoTracks], ['audio', seq.audioTracks], ['text', seq.textTracks]])) {
+      for (const track of tracks) {
+        const clip = track.clips.find((/** @type {any} */ c) => c.id === id);
+        if (clip) return { kind: /** @type {'main'|'video'|'audio'|'text'} */ (track.id === seq.primaryVideoTrackId ? 'main' : kind), track, clip };
+      }
+    }
+    throw fail('CLIP_NOT_FOUND', 'クリップ ' + id + ' が無い');
+  }
+  /** 絵のあるクリップ（動画・写真）。 @param {any} seq @param {unknown} clipId */
+  function findPicture(seq, clipId) {
+    const f = findAny(seq, clipId);
+    if (f.clip.kind !== 'video' && f.clip.kind !== 'image') throw fail('UNSUPPORTED_CLIP_KIND', 'クリップ ' + f.clip.id + ' は映像・写真でない');
+    return f;
+  }
+  /** 絵か文字のクリップ。 @param {any} seq @param {unknown} clipId */
+  function findVisual(seq, clipId) {
+    const f = findAny(seq, clipId);
+    if (f.kind === 'audio') throw fail('UNSUPPORTED_CLIP_KIND', 'クリップ ' + f.clip.id + ' は音');
+    return f;
+  }
+  /** @param {any} draft @param {string} before */
+  const requireChange = (draft, before) => { if (before === JSON.stringify(draft)) throw fail('NO_CHANGE', '今と同じ'); };
+  /** 渡された値が編集データの決まりに合わなければ、INPUT_INVALID で断る。 @param {any} draft */
+  const finishInput = draft => finish(draft, 'INPUT_INVALID');
+  /** いくつかの命令を続けて使ったあと、revision を 1 つだけ進んだ形にする。 @param {any} start @param {any} project */
+  function collapse(start, project) {
+    if (project === start) throw fail('NO_CHANGE', '今と同じ');
+    const draft = copy(project);
+    draft.revision = start.revision;
+    return finish(draft);
+  }
+  /** 続けて命令を使うための始まり（番号 2 以上の形。revision はそのまま）。 @param {any} project @param {any} migration */
+  const begin = (project, migration) => open(project, migration).draft;
+  /** @param {unknown} v @param {string} name */
+  const requireIds = (v, name) => {
+    if (!Array.isArray(v) || v.length < 1 || new Set(v).size !== v.length) throw fail('INPUT_INVALID', name + ' は、重複の無い 1 つ以上の ID');
+    return v.map(x => requireId(x, name + ' の要素'));
+  };
+
+  // ---------------------------------------------------------------- 段へ置く
+
+  /** @param {any} seq */
+  const mainTrack = seq => seq.videoTracks.find((/** @type {any} */ t) => t.id === seq.primaryVideoTrackId);
+  /** @param {any} t */
+  const holdsLinked = t => t.id === ORIGINAL_AUDIO_TRACK_ID || t.clips.some((/** @type {any} */ c) => c.linkedGroupId !== undefined);
+  /** @param {any} seq */
+  const bottomZ = seq => [...seq.videoTracks, ...seq.textTracks].reduce((m, t) => Math.min(m, t.zOrder), 0);
+
+  /**
+   * 主でない段へ置く。first があれば、まずそこ。無理なら、同じ種類・同じ側（主より手前か奥か）・同じ動き方の空いている段、無ければ段を足す。
+   * ロックした段には置かない。
+   * @param {any} seq @param {any} clip @param {{kind: string, followMode: string, below?: boolean, first?: any}} o
+   */
+  function placeClip(seq, clip, o) {
+    const sound = o.kind === 'audio';
+    const usable = (/** @type {any} */ t) => !t.locked && (sound || fits(t.clips, clip));
+    let track = o.first && usable(o.first) ? o.first : undefined;
+    if (!track) {
+      const list = o.kind === 'text' ? seq.textTracks : sound ? seq.audioTracks : overlayTracks(seq);
+      const z = mainTrack(seq).zOrder;
+      track = list.find((/** @type {any} */ t) => usable(t) && t.followMode === o.followMode && t.enabled && (sound ? !t.muted && t.gain === 1 && !holdsLinked(t) : (t.zOrder < z) === !!o.below));
+    }
+    if (!track) {
+      if (sound) track = addAudioTrack(seq, o.followMode === 'fixed' ? 'track-bgm' : 'track-effect', o.followMode === 'fixed' ? 'BGM' : '効果音', o.followMode);
+      else {
+        track = o.kind === 'text' ? addTextTrack(seq, o.followMode) : addOverlayTrack(seq, o.followMode);
+        if (o.kind !== 'text' && clip.kind === 'video') track.name = '重ねた動画';
+        if (o.below) track.zOrder = bottomZ(seq) - 1;
+      }
+    }
+    track.clips.push(clip);
+    sortByStart(track.clips);
+    return track;
+  }
+
+  // ---------------------------------------------------------------- 見た目・キーフレーム・アニメーション
+
+  /**
+   * 見た目を変える。渡した項目だけ。crop・color・mask などは中の項目ごとに重ねる。項目に null を渡すと解除。look: null は全部解除。
+   * 既定の値（反転なし・通常の混ぜ方・色や切り抜きの 0）は、書かずに消す。
+   * @param {any} project @param {{clipId: string, look: Record<string, any>|null, migration?: any}} input
+   */
+  function setLook(project, input) {
+    requireKeys(input, ['clipId', 'look', 'migration']);
+    const { draft, seq } = open(project, input.migration);
+    const { clip } = findPicture(seq, input.clipId);
+    const before = JSON.stringify(clip);
+    if (input.look === null) delete clip.look;
+    else {
+      requireKeys(input.look, ['flipHorizontal', 'flipVertical', 'blendMode', ...LOOK_OBJECTS]);
+      const look = { ...clip.look };
+      for (const [k, v] of Object.entries(input.look)) {
+        if (v === undefined) continue;
+        if (v === null || (k.startsWith('flip') && v === false) || (k === 'blendMode' && v === 'normal')) { delete look[k]; continue; }
+        if (!LOOK_OBJECTS.includes(k)) { look[k] = v; continue; }
+        if (!isObj(v)) throw fail('INPUT_INVALID', k + ' はオブジェクト');
+        const next = { ...look[k], ...copy(v) };
+        if (k === 'color' || k === 'crop') for (const [name, x] of Object.entries(next)) if (x === null || (x === 0 && (k === 'crop' || COLOR_KEYS.includes(name)))) delete next[name];
+        if (Object.keys(next).length) look[k] = next; else delete look[k];
+      }
+      if (Object.keys(look).length) clip.look = look; else delete clip.look;
+    }
+    requireChange(clip, before);
+    return { project: finishInput(draft), clipId: clip.id };
+  }
+
+  /** @param {unknown} property */
+  const requireProperty = property => { if (!KEYFRAME_PROPERTIES.includes(/** @type {string} */ (property))) throw fail('INPUT_INVALID', 'property は ' + KEYFRAME_PROPERTIES.join('・')); return /** @type {string} */ (property); };
+  /** その property の点が持つ値の名前。 @param {string} property */
+  const valueKeys = property => (property === 'position' || property === 'scale' ? ['x', 'y'] : ['value']);
+  /** 点の曲線（ease）と通り道（path）を書き換える。null は解除。 @param {any} point @param {any} input @param {string} property */
+  function applyCurve(point, input, property) {
+    if (input.ease !== undefined) { if (input.ease === null) delete point.ease; else point.ease = copy(input.ease); }
+    if (input.path !== undefined) {
+      if (property !== 'position') throw fail('INPUT_INVALID', 'path（通り道）は位置だけ');
+      if (input.path === null) delete point.path; else point.path = copy(input.path);
+    }
+  }
+  /** キーフレームを 1 つの命令で直す共通の形。 @param {any} project @param {any} input @param {(points: any[], property: string, find: (t: unknown) => number) => void} change */
+  function editKeyframes(project, input, change) {
+    const { draft, seq } = open(project, input.migration);
+    const { clip } = findVisual(seq, input.clipId);
+    const property = requireProperty(input.property);
+    const before = JSON.stringify(clip);
+    const points = copy((clip.keyframes && clip.keyframes[property]) || []);
+    change(points, property, t => points.findIndex((/** @type {any} */ p) => p.timeUs === t));
+    points.sort((/** @type {any} */ a, /** @type {any} */ b) => a.timeUs - b.timeUs);
+    const keyframes = { ...clip.keyframes };
+    if (points.length) keyframes[property] = points; else delete keyframes[property];
+    if (Object.keys(keyframes).length) clip.keyframes = keyframes; else delete clip.keyframes;
+    requireChange(clip, before);
+    return { project: finishInput(draft), clipId: clip.id, property };
+  }
+  /** @param {any} input @param {string} name @param {(t: unknown) => number} find */
+  const existing = (input, name, find) => {
+    const i = find(requireInt(input[name], name));
+    if (i < 0) throw fail('KEYFRAME_NOT_FOUND', 'その時刻にキーフレームが無い');
+    return i;
+  };
+
+  /**
+   * キーフレームを打つ。同じ時刻に点があれば、値を書き換える（曲線は、渡したときだけ変わる）。timeUs はクリップの始まりから。
+   * position・scale は x と y、rotation・opacity は value。
+   * @param {any} project @param {{clipId: string, property: string, timeUs: number, x?: number, y?: number, value?: number, ease?: any, path?: any, migration?: any}} input
+   */
+  function addKeyframe(project, input) {
+    requireKeys(input, ['clipId', 'property', 'timeUs', 'x', 'y', 'value', 'ease', 'path', 'migration']);
+    return editKeyframes(project, input, (points, property, find) => {
+      const timeUs = requireInt(input.timeUs, 'timeUs'), keys = valueKeys(property);
+      for (const k of ['x', 'y', 'value']) if ((input[/** @type {'x'} */ (k)] !== undefined) !== keys.includes(k)) throw fail('INPUT_INVALID', property + ' の値は ' + keys.join(' と '));
+      const i = find(timeUs);
+      const point = i < 0 ? { timeUs } : points[i];
+      for (const k of keys) point[k] = input[/** @type {'x'} */ (k)];
+      applyCurve(point, input, property);
+      if (i < 0) points.push(point);
+    });
+  }
+  /** 点を動かす（時刻 toTimeUs と値のどちらか、または両方）。 @param {any} project @param {{clipId: string, property: string, timeUs: number, toTimeUs?: number, x?: number, y?: number, value?: number, migration?: any}} input */
+  function moveKeyframe(project, input) {
+    requireKeys(input, ['clipId', 'property', 'timeUs', 'toTimeUs', 'x', 'y', 'value', 'migration']);
+    return editKeyframes(project, input, (points, property, find) => {
+      const point = points[existing(input, 'timeUs', find)];
+      if (input.toTimeUs !== undefined && requireInt(input.toTimeUs, 'toTimeUs') !== point.timeUs) {
+        if (find(input.toTimeUs) >= 0) throw fail('KEYFRAME_EXISTS', '動かす先の時刻に、別の点がある');
+        point.timeUs = input.toTimeUs;
+      }
+      for (const k of ['x', 'y', 'value']) {
+        const v = input[/** @type {'x'} */ (k)];
+        if (v === undefined) continue;
+        if (!valueKeys(property).includes(k)) throw fail('INPUT_INVALID', property + ' に ' + k + ' は無い');
+        point[k] = v;
+      }
+    });
+  }
+  /** 点を消す。 @param {any} project @param {{clipId: string, property: string, timeUs: number, migration?: any}} input */
+  function deleteKeyframe(project, input) {
+    requireKeys(input, ['clipId', 'property', 'timeUs', 'migration']);
+    return editKeyframes(project, input, (points, _p, find) => { points.splice(existing(input, 'timeUs', find), 1); });
+  }
+  /** 点の次までの進み方（ease）と、位置の通り道（path）を変える。null は解除。 @param {any} project @param {{clipId: string, property: string, timeUs: number, ease?: any, path?: any, migration?: any}} input */
+  function setKeyframeCurve(project, input) {
+    requireKeys(input, ['clipId', 'property', 'timeUs', 'ease', 'path', 'migration']);
+    return editKeyframes(project, input, (points, property, find) => { applyCurve(points[existing(input, 'timeUs', find)], input, property); });
+  }
+
+  /** アニメーションを変える。渡した欄（in・loop・out）だけ。null は解除。 @param {any} project @param {{clipId: string, in?: any, loop?: any, out?: any, migration?: any}} input */
+  function setAnimation(project, input) {
+    requireKeys(input, ['clipId', 'in', 'loop', 'out', 'migration']);
+    const { draft, seq } = open(project, input.migration);
+    const { clip } = findVisual(seq, input.clipId);
+    const before = JSON.stringify(clip);
+    const next = { ...clip.animation };
+    for (const k of /** @type {const} */ (['in', 'loop', 'out'])) {
+      if (input[k] === undefined) continue;
+      if (input[k] === null) delete next[k]; else next[k] = copy(input[k]);
+    }
+    const edge = (/** @type {any} */ a) => (a && Number.isSafeInteger(a.durationUs) ? a.durationUs : 0);
+    if (edge(next.in) + edge(next.out) > lengthOf(clip)) throw fail('ANIMATION_TOO_LONG', '始まりと終わりの動きの合計が、クリップより長い');
+    if (Object.keys(next).length) clip.animation = next; else delete clip.animation;
+    requireChange(clip, before);
+    return { project: finishInput(draft), clipId: clip.id };
+  }
+
+  /**
+   * 前の場面との切り替え。type は種類の名前（null は名前なし = 今の混ぜ合わせ）。混ざっていなければ混ぜる（長さの既定は 0.5 秒。場面が短ければ短く）。
+   * remove: true で切り替えを外す。
+   * @param {any} project @param {{clipId: string, type?: string|null, durationUs?: number, remove?: boolean, migration?: any}} input
+   */
+  function setTransition(project, input) {
+    requireKeys(input, ['clipId', 'type', 'durationUs', 'remove', 'migration']);
+    const { draft, seq, main, excess } = open(project, input.migration);
+    const id = requireId(input.clipId, 'clipId');
+    if (!main.clips.some((/** @type {any} */ c) => c.id === id)) throw fail('CLIP_NOT_FOUND', '場面が無い');
+    if (input.durationUs !== undefined && !(requireInt(input.durationUs, 'durationUs') > 0)) throw fail('INPUT_INVALID', 'durationUs は 1 以上');
+    const before = copy(main.clips);
+    const links = unfold(seq, main);
+    const clip = main.clips.find((/** @type {any} */ c) => c.id === id);
+    if (input.remove) {
+      if (!links.delete(id)) throw fail('NO_CHANGE', '切り替えは無い');
+    } else {
+      if (input.durationUs !== undefined || !links.has(id)) linkCrossfade(seq, main, links, id, input.durationUs ?? CROSSFADE_US);
+      if (input.type === null) delete clip.transitionType; else if (input.type !== undefined) clip.transitionType = input.type;
+    }
+    fold(seq, main, links);
+    normalizeFades(draft);
+    if (sameValue(before, main.clips)) throw fail('NO_CHANGE', '今と同じ');
+    rebuildLinkedAudio(seq, draft.assets);
+    const separatedClipIds = separateOverlaps(seq);
+    guardEffects(seq, excess);
+    return { project: finishInput(draft), clipId: id, separatedClipIds };
+  }
+
+  // ---------------------------------------------------------------- 音
+
+  /**
+   * 音の設定を変える。clipId は、音のクリップか、動画の場面（組の音を変える）。gainDb 0 と channel 'stereo' は、書かずに消す。
+   * 速さを 1 倍でなくすと組の音は無くなり、この設定も消える（今までの決まり）。
+   * @param {any} project @param {{clipId: string, gain?: number, gainDb?: number, channel?: string, pan?: number, fadeInUs?: number, fadeOutUs?: number, muted?: boolean, migration?: any}} input
+   */
+  function setClipAudio(project, input) {
+    requireKeys(input, ['clipId', ...AUDIO_SETTINGS, 'migration']);
+    const { draft, seq } = open(project, input.migration);
+    let { kind, clip, track } = findAny(seq, input.clipId);
+    if (kind !== 'audio') {
+      if (clip.kind !== 'video') throw fail('UNSUPPORTED_CLIP_KIND', 'クリップ ' + clip.id + ' に音は無い');
+      const group = clip.linkedGroupId;
+      track = seq.audioTracks.find((/** @type {any} */ t) => group !== undefined && t.clips.some((/** @type {any} */ a) => a.linkedGroupId === group));
+      if (!track) throw fail('NO_AUDIO', 'この場面に、組の音は無い');
+      clip = track.clips.find((/** @type {any} */ a) => a.linkedGroupId === group);
+    }
+    if (track.locked) throw fail('TRACK_LOCKED', 'ロックした段は変えられない', { trackId: track.id });
+    const before = JSON.stringify(clip);
+    for (const k of AUDIO_SETTINGS) {
+      const v = input[/** @type {'gain'} */ (k)];
+      if (v === undefined) continue;
+      if ((k === 'gainDb' && v === 0) || (k === 'channel' && /** @type {unknown} */ (v) === 'stereo')) delete clip[k]; else clip[k] = v;
+    }
+    if (requireInt(clip.fadeInUs, 'fadeInUs') + requireInt(clip.fadeOutUs, 'fadeOutUs') > lengthOf(clip)) throw fail('FADE_TOO_LONG', 'フェードの合計がクリップの長さを超える');
+    requireChange(clip, before);
+    return { project: finishInput(draft), clipId: clip.id };
+  }
+
+  // ---------------------------------------------------------------- 段を足す・段の設定
+
+  /**
+   * 段を足す。video・text は side で主の手前（'above'。既定）か奥（'below'）。
+   * @param {any} project @param {{kind: 'video'|'text'|'audio', side?: 'above'|'below', followMode?: string, name?: string, trackId?: string, migration?: any}} input
+   */
+  function addTrack(project, input) {
+    requireKeys(input, ['kind', 'side', 'followMode', 'name', 'trackId', 'migration']);
+    const { draft, seq } = open(project, input.migration);
+    const { kind } = input, side = input.side ?? 'above', mode = input.followMode ?? (kind === 'audio' ? 'fixed' : 'follow-main');
+    if (!['video', 'text', 'audio'].includes(kind)) throw fail('INPUT_INVALID', "kind は 'video'・'text'・'audio'");
+    if (side !== 'above' && side !== 'below') throw fail('INPUT_INVALID', "side は 'above' か 'below'");
+    if (mode !== 'follow-main' && mode !== 'fixed') throw fail('INPUT_INVALID', "followMode は 'follow-main' か 'fixed'");
+    if (input.trackId !== undefined && [...seq.videoTracks, ...seq.audioTracks, ...seq.textTracks].some((/** @type {any} */ t) => t.id === input.trackId)) throw fail('DUPLICATE_ID', '段の ID が使われている');
+    const track = kind === 'audio' ? addAudioTrack(seq, newTrackId(seq, 'track-audio'), '音', mode) : kind === 'text' ? addTextTrack(seq, mode) : addOverlayTrack(seq, mode);
+    if (kind === 'video') track.name = '重ねた動画';
+    if (kind !== 'audio' && side === 'below') track.zOrder = bottomZ(seq) - 1;
+    if (input.name !== undefined) track.name = input.name;
+    if (input.trackId !== undefined) track.id = requireId(input.trackId, 'trackId');
+    return { project: finishInput(draft), trackId: track.id };
+  }
+
+  /**
+   * 段の消音・表示・ロック・名前。主の映像の段の消音は、動画の音の段の消音にする（今の再生で効く形）。文字の段に消音は無い。
+   * @param {any} project @param {{trackId: string, muted?: boolean, visible?: boolean, locked?: boolean, name?: string, migration?: any}} input
+   */
+  function setTrack(project, input) {
+    requireKeys(input, ['trackId', 'muted', 'visible', 'locked', 'name', 'migration']);
+    const { draft, seq } = open(project, input.migration);
+    const id = requireId(input.trackId, 'trackId');
+    const track = [...seq.videoTracks, ...seq.audioTracks, ...seq.textTracks].find((/** @type {any} */ t) => t.id === id);
+    if (!track) throw fail('TRACK_NOT_FOUND', '段が無い');
+    for (const k of /** @type {const} */ (['muted', 'visible', 'locked'])) if (input[k] !== undefined && typeof input[k] !== 'boolean') throw fail('INPUT_INVALID', k + ' は true か false');
+    const before = JSON.stringify(seq);
+    const sound = seq.audioTracks.includes(track);
+    if (input.muted !== undefined) {
+      if (seq.textTracks.includes(track)) throw fail('INPUT_INVALID', '文字の段に消音は無い');
+      if (sound) track.muted = input.muted;
+      else if (track.id === seq.primaryVideoTrackId) {
+        const own = seq.audioTracks.filter(holdsLinked);
+        if (!own.length) throw fail('NO_AUDIO', '動画の音の段が無い');
+        for (const t of own) { if (t.locked) throw fail('TRACK_LOCKED', 'ロックした段は変えられない', { trackId: t.id }); t.muted = input.muted; }
+      } else if (input.muted) track.muted = true; else delete track.muted;
+    }
+    if (input.visible !== undefined) track.enabled = input.visible;
+    if (input.locked !== undefined) { if (input.locked) track.locked = true; else delete track.locked; }
+    if (input.name !== undefined) track.name = input.name;
+    requireChange(seq, before);
+    return { project: finishInput(draft), trackId: id };
+  }
+
+  // ---------------------------------------------------------------- 重ねる動画・主以外の段の分割と速さ
+
+  /**
+   * 動画を、主の段の手前に重ねて足す。入力は appendClip と audioStreams に、startUs と、使う範囲・位置と大きさ・段を足したもの。
+   * @param {any} project @param {any} input
+   */
+  function addOverlayVideo(project, input) {
+    if (!isObj(input)) throw fail('INPUT_INVALID', '入力がない');
+    const { startUs, sourceInUs, sourceOutUs, transform, trackId, audioStreams, migration, ...rest } = input;
+    if (!Array.isArray(audioStreams)) throw fail('INPUT_INVALID', 'audioStreams（音のストリームの配列。音が無ければ []）が要る');
+    const { draft, seq, main } = open(project, migration);
+    const id = requireNewClipId(seq, rest.clipId);
+    const start = requireInt(startUs, 'startUs');
+    requireInsideMain(seq, start);
+    const links = unfold(seq, main);
+    const shadow = shadowOf(draft, seq, main);
+    const made = commands.appendClip(shadow.project, rest);
+    fold(seq, main, links);
+    const known = draft.assets.find((/** @type {any} */ a) => a.id === made.assetId);
+    if (known) { if (!sameValue(known.audioStreams, audioStreams)) throw fail('ASSET_CONFLICT', '同じ assetId で、音の情報が違う'); }
+    else draft.assets.push({ ...copy(made.project.assets.find((/** @type {any} */ a) => a.id === made.assetId)), audioStreams: copy(audioStreams) });
+    const whole = made.project.sequences[0].videoTracks[0].clips.find((/** @type {any} */ c) => c.id === id);
+    const si = requireInt(sourceInUs ?? whole.sourceInUs, 'sourceInUs'), so = requireInt(sourceOutUs ?? whole.sourceOutUs, 'sourceOutUs');
+    if (so <= si) throw fail('ZERO_LENGTH', '長さが 0 以下');
+    if (si < whole.sourceInUs || so > whole.sourceOutUs) throw fail('SOURCE_OUT_OF_RANGE', '元の動画の範囲の外に出る');
+    if (transform !== undefined) requireKeys(transform, TRANSFORM_PATCH);
+    const clip = { ...copy(whole), timelineStartUs: start, timelineEndUs: start + so - si, sourceInUs: si, sourceOutUs: so, transform: { ...whole.transform, ...copy(transform ?? {}) } };
+    delete clip.linkedGroupId;
+    if (audioStreams.length) clip.linkedGroupId = newGroupId(seq, 'g-' + id);
+    let first;
+    if (trackId !== undefined) {
+      first = overlayTracks(seq).find((/** @type {any} */ t) => t.id === trackId);
+      if (!first) throw fail('TRACK_NOT_FOUND', '重ねる段が無い');
+      if (!fits(first.clips, clip)) throw fail('OVERLAP', 'その段の別のクリップと重なる');
+    }
+    const track = placeClip(seq, clip, { kind: 'video', followMode: first ? first.followMode : 'follow-main', first });
+    rebuildLinkedAudio(seq, draft.assets);
+    return { project: finishInput(draft), clipId: id, trackId: track.id, assetId: made.assetId };
+  }
+
+  /** 声と字幕の組。 @param {any} seq @param {string} clipId */
+  const groupOf = (seq, clipId) => (seq.voiceGroups || []).find((/** @type {any} */ g) => g.textClipId === clipId || g.audioClipId === clipId);
+
+  /** 主でない段のクリップ（重ねた映像・写真、文字、音）を分ける。 @param {any} project @param {{clipId: string, atUs: number, newClipId: string, migration?: any}} input */
+  function splitItem(project, input) {
+    requireKeys(input, ['clipId', 'atUs', 'newClipId', 'migration']);
+    const { draft, seq, excess } = open(project, input.migration);
+    const at = requireInt(input.atUs, 'atUs');
+    const { kind, track, clip } = findAny(seq, input.clipId);
+    if (kind === 'main') throw fail('UNSUPPORTED_CLIP_KIND', '主の段の場面は splitClip で分ける');
+    if (kind === 'audio' && clip.linkedGroupId !== undefined) throw fail('LINKED_AUDIO', '動画の音は、映像と別に分けられない');
+    if (groupOf(seq, clip.id)) throw fail('VOICE_GROUPED', '声と字幕の組は、先に組を解く');
+    const newId = requireNewClipId(seq, input.newClipId);
+    const ts = clip.timelineStartUs, te = clip.timelineEndUs;
+    if (at < ts || at > te) throw fail('SPLIT_OUT_OF_RANGE', '分割の位置がクリップの外');
+    if (at === ts || at === te) throw fail('ZERO_LENGTH', '分けると長さが 0 になる');
+    if (clip.kind === 'image' && overlayClips(seq).length >= limits.overlay) throw fail('OVERLAY_TOO_MANY', '重ねた写真は ' + limits.overlay + ' 枚まで');
+    const right = copy(clip);
+    right.id = newId;
+    right.timelineStartUs = at;
+    clip.timelineEndUs = at;
+    if (clip.sourceInUs !== undefined) {
+      const D = BigInt(te - ts), span = BigInt(clip.sourceOutUs - clip.sourceInUs);
+      const mid = clip.sourceInUs + Number((BigInt(at - ts) * span * 2n + D) / (2n * D));
+      if (mid <= clip.sourceInUs || mid >= clip.sourceOutUs) throw fail('ZERO_LENGTH', '分けると元の範囲の長さが 0 になる');
+      clip.sourceOutUs = mid;
+      right.sourceInUs = mid;
+    }
+    if (clip.kind === 'audio') {
+      Object.assign(clip, fitFades(clip.fadeInUs, 0, lengthOf(clip)));
+      Object.assign(right, fitFades(0, right.fadeOutUs, lengthOf(right)));
+    }
+    if (clip.animation) {
+      delete clip.animation.out;
+      delete right.animation.in;
+      for (const c of [clip, right]) if (!Object.keys(c.animation).length) delete c.animation;
+    }
+    shiftClipTimes(right, at - ts);
+    fitAnimation(clip);
+    fitAnimation(right);
+    track.clips.push(right);
+    sortByStart(track.clips);
+    if (right.kind === 'video') {
+      splitLinkedAudio(seq, draft.assets, right);
+      rebuildLinkedAudio(seq, draft.assets);
+    }
+    guardEffects(seq, excess);
+    return { project: finish(draft), leftClipId: clip.id, rightClipId: newId };
+  }
+
+  /** 重ねた動画の速さ（speed か rate。setClipSpeed と同じ値）。始まりは動かさず、ほかのものも動かさない。重なったら別の段へ移す。 @param {any} project @param {{clipId: string, speed?: number, rate?: {num: number, den: number}, migration?: any}} input */
+  function setItemSpeed(project, input) {
+    requireKeys(input, ['clipId', 'speed', 'rate', 'migration']);
+    const speed = speedInput(input);
+    const { draft, seq } = open(project, input.migration);
+    const { kind, track, clip } = findAny(seq, input.clipId);
+    if (kind !== 'video' || clip.kind !== 'video') throw fail('UNSUPPORTED_CLIP_KIND', '速さを変えられるのは、重ねた動画だけ（主の段は setClipSpeed）');
+    const length = timelineLengthFor(clip.sourceOutUs - clip.sourceInUs, speed);
+    if (speedOf(clip) === speed || length === lengthOf(clip)) throw fail('NO_CHANGE', '今と同じ速さ');
+    if (length < Math.floor(1e6 * seq.frameRate.den / seq.frameRate.num)) throw fail('SPEED_TOO_SHORT', 'その速さでは、1 コマより短くなる');
+    scaleClipTimes(clip, lengthOf(clip), length);
+    clip.timelineEndUs = clip.timelineStartUs + length;
+    fitAnimation(clip);
+    const asset = draft.assets.find((/** @type {any} */ a) => a.id === clip.assetId);
+    if (speed.value === 1 && clip.linkedGroupId === undefined && asset.audioStreams.length > 0) clip.linkedGroupId = newGroupId(seq, 'g-' + clip.id);
+    if (!fits(track.clips, clip)) {
+      track.clips.splice(track.clips.indexOf(clip), 1);
+      placeClip(seq, clip, { kind: 'video', followMode: track.followMode, below: track.zOrder < mainTrack(seq).zOrder });
+    }
+    rebuildLinkedAudio(seq, draft.assets);
+    return { project: finish(draft), clipId: clip.id, timelineStartUs: clip.timelineStartUs, timelineEndUs: clip.timelineEndUs };
+  }
+
+  // ---------------------------------------------------------------- リンク・声と字幕の組・キャラクター
+
+  /**
+   * リンクを解く。動画の場面（か、その組の音）なら、音を映像と別のクリップにする（場面についていく段へ移す。今の再生は、この形をまだ鳴らせない）。
+   * 声と字幕の組のクリップなら、組を解く。
+   * @param {any} project @param {{clipId: string, migration?: any}} input
+   */
+  function unlinkClips(project, input) {
+    requireKeys(input, ['clipId', 'migration']);
+    const { draft, seq, excess } = open(project, input.migration);
+    const found = findAny(seq, input.clipId);
+    const group = groupOf(seq, found.clip.id);
+    if (group) {
+      seq.voiceGroups.splice(seq.voiceGroups.indexOf(group), 1);
+      return { project: finish(draft), clipIds: [group.textClipId, group.audioClipId] };
+    }
+    const link = found.clip.linkedGroupId;
+    if (link === undefined) throw fail('NO_CHANGE', 'リンクしていない');
+    const video = seq.videoTracks.flatMap((/** @type {any} */ t) => t.clips).find((/** @type {any} */ c) => c.linkedGroupId === link);
+    const from = seq.audioTracks.find((/** @type {any} */ t) => t.clips.some((/** @type {any} */ c) => c.linkedGroupId === link));
+    if (!from) throw fail('NO_AUDIO', 'この場面に、組の音は無い');
+    if (from.locked) throw fail('TRACK_LOCKED', 'ロックした段は変えられない', { trackId: from.id });
+    const audio = from.clips.find((/** @type {any} */ c) => c.linkedGroupId === link);
+    from.clips.splice(from.clips.indexOf(audio), 1);
+    delete audio.linkedGroupId;
+    delete video.linkedGroupId;
+    // 段の音量と消音は、クリップへ移して、聞こえ方を変えない
+    audio.gain *= from.gain;
+    audio.muted = audio.muted || from.muted;
+    placeClip(seq, audio, { kind: 'audio', followMode: 'follow-main' });
+    guardEffects(seq, excess);
+    return { project: finish(draft), clipIds: [video.id, audio.id] };
+  }
+
+  /** 分けた映像と音を、もう一度リンクする。同じ素材で、時刻と元の範囲がぴったり同じときだけ。 @param {any} project @param {{clipIds: string[], migration?: any}} input */
+  function linkClips(project, input) {
+    requireKeys(input, ['clipIds', 'migration']);
+    const { draft, seq, excess } = open(project, input.migration);
+    const ids = requireIds(input.clipIds, 'clipIds');
+    const found = ids.map(id => findAny(seq, id));
+    const v = found.find(f => f.clip.kind === 'video'), a = found.find(f => f.clip.kind === 'audio');
+    if (ids.length !== 2 || !v || !a) throw fail('INPUT_INVALID', '動画と音を 1 つずつ渡す');
+    if (groupOf(seq, a.clip.id)) throw fail('VOICE_GROUPED', '声と字幕の組の音は、動画にリンクできない');
+    const times = linkedAudioTimes(v.clip, draft.assets.find((/** @type {any} */ x) => x.id === v.clip.assetId));
+    if (v.clip.linkedGroupId !== undefined || a.clip.linkedGroupId !== undefined || a.clip.assetId !== v.clip.assetId || !times ||
+      !Object.entries(times).every(([k, x]) => a.clip[k] === x)) throw fail('LINK_MISMATCH', '同じ素材の、同じ時刻・同じ範囲の映像と音だけをリンクできる');
+    a.track.clips.splice(a.track.clips.indexOf(a.clip), 1);
+    const group = newGroupId(seq, 'g-' + v.clip.id);
+    v.clip.linkedGroupId = a.clip.linkedGroupId = group;
+    const to = originalAudioTrack(seq);
+    if (to.locked) throw fail('TRACK_LOCKED', 'ロックした段は変えられない', { trackId: to.id });
+    to.clips.push(a.clip);
+    sortByStart(to.clips);
+    rebuildLinkedAudio(seq, draft.assets);
+    guardEffects(seq, excess);
+    return { project: finish(draft), clipIds: [v.clip.id, a.clip.id] };
+  }
+
+  /** @param {any} draft @param {string} id */
+  const characterOf = (draft, id) => {
+    const c = (draft.characters || []).find((/** @type {any} */ x) => x.id === id);
+    if (!c) throw fail('CHARACTER_NOT_FOUND', 'キャラクターが無い');
+    return c;
+  };
+  /** キャラクターの字幕の見た目を、組の文字に当てる。 @param {any} draft @param {any} textClip @param {string} id */
+  const applyCharacter = (draft, textClip, id) => { const c = characterOf(draft, id); if (c.subtitleStyle) textClip.style = copy(c.subtitleStyle); };
+
+  /**
+   * 声と字幕の組を作る。文字は、音の始まりと終わりに合わせる（重なれば別の段へ）。characterId があれば、そのキャラクターの字幕の見た目にする。
+   * @param {any} project @param {{groupId: string, textClipId: string, audioClipId: string, voice: any, characterId?: string, migration?: any}} input
+   */
+  function createVoiceGroup(project, input) {
+    requireKeys(input, ['groupId', 'textClipId', 'audioClipId', 'voice', 'characterId', 'migration']);
+    const { draft, seq } = open(project, input.migration);
+    const id = requireId(input.groupId, 'groupId');
+    if ((seq.voiceGroups || []).some((/** @type {any} */ g) => g.id === id)) throw fail('DUPLICATE_ID', '組の ID が使われている');
+    const text = findAny(seq, input.textClipId), audio = findAny(seq, input.audioClipId);
+    if (text.kind !== 'text' || audio.kind !== 'audio') throw fail('UNSUPPORTED_CLIP_KIND', '文字と音を 1 つずつ渡す');
+    if (audio.clip.linkedGroupId !== undefined) throw fail('LINKED_AUDIO', '動画の音は、組にできない');
+    if (groupOf(seq, text.clip.id) || groupOf(seq, audio.clip.id)) throw fail('VOICE_GROUPED', 'もう別の組に入っている');
+    if (input.characterId !== undefined) applyCharacter(draft, text.clip, input.characterId);
+    text.clip.timelineStartUs = audio.clip.timelineStartUs;
+    text.clip.timelineEndUs = audio.clip.timelineEndUs;
+    fitAnimation(text.clip);
+    if (text.track.followMode !== audio.track.followMode || !fits(text.track.clips, text.clip)) {
+      text.track.clips.splice(text.track.clips.indexOf(text.clip), 1);
+      placeClip(seq, text.clip, { kind: 'text', followMode: audio.track.followMode });
+    } else sortByStart(text.track.clips);
+    seq.voiceGroups = [...(seq.voiceGroups || []), { id, textClipId: text.clip.id, audioClipId: audio.clip.id, ...(input.characterId !== undefined ? { characterId: input.characterId } : {}), voice: copy(input.voice) }];
+    return { project: finishInput(draft), groupId: id };
+  }
+
+  /** 組の声の情報（渡した項目だけ。null は消す）と、キャラクター（null は外す）を変える。 @param {any} project @param {{groupId: string, voice?: any, characterId?: string|null}} input */
+  function setVoiceGroup(project, input) {
+    requireKeys(input, ['groupId', 'voice', 'characterId']);
+    const { draft, seq } = open(project);
+    const group = (seq.voiceGroups || []).find((/** @type {any} */ g) => g.id === input.groupId);
+    if (!group) throw fail('VOICE_GROUP_NOT_FOUND', '声と字幕の組が無い');
+    const before = JSON.stringify(seq);
+    if (input.voice !== undefined) {
+      if (!isObj(input.voice)) throw fail('INPUT_INVALID', 'voice はオブジェクト');
+      for (const [k, v] of Object.entries(input.voice)) if (v === null) delete group.voice[k]; else group.voice[k] = copy(v);
+    }
+    if (input.characterId === null) delete group.characterId;
+    else if (input.characterId !== undefined) {
+      const text = findAny(seq, group.textClipId);
+      if (text.track.locked) throw fail('TRACK_LOCKED', 'ロックした段は変えられない', { trackId: text.track.id });
+      applyCharacter(draft, text.clip, input.characterId);
+      group.characterId = input.characterId;
+    }
+    requireChange(seq, before);
+    return { project: finishInput(draft), groupId: group.id };
+  }
+
+  /** @param {any} project @param {{characterId: string, name: string, subtitleStyle?: any, voice?: any, migration?: any}} input */
+  function addCharacter(project, input) {
+    requireKeys(input, ['characterId', 'name', 'subtitleStyle', 'voice', 'migration']);
+    const { draft } = open(project, input.migration);
+    const id = requireId(input.characterId, 'characterId');
+    if ((draft.characters || []).some((/** @type {any} */ c) => c.id === id)) throw fail('DUPLICATE_ID', 'キャラクターの ID が使われている');
+    draft.characters = [...(draft.characters || []), copy({ id, name: input.name, subtitleStyle: input.subtitleStyle, voice: input.voice })];
+    return { project: finishInput(draft), characterId: id };
+  }
+  /** 名前・字幕の見た目・声を変える（null は消す）。組の文字の見た目は、付け直すまで変わらない。 @param {any} project @param {{characterId: string, name?: string, subtitleStyle?: any, voice?: any}} input */
+  function setCharacter(project, input) {
+    requireKeys(input, ['characterId', 'name', 'subtitleStyle', 'voice']);
+    const { draft } = open(project);
+    const c = characterOf(draft, input.characterId);
+    const before = JSON.stringify(c);
+    if (input.name !== undefined) c.name = input.name;
+    for (const k of /** @type {const} */ (['subtitleStyle', 'voice'])) {
+      if (input[k] === null) delete c[k]; else if (input[k] !== undefined) c[k] = copy(input[k]);
+    }
+    requireChange(c, before);
+    return { project: finishInput(draft), characterId: c.id };
+  }
+  /** キャラクターを消す。組は残り、指していた印だけ外す。 @param {any} project @param {{characterId: string}} input */
+  function deleteCharacter(project, input) {
+    requireKeys(input, ['characterId']);
+    const { draft } = open(project);
+    const c = characterOf(draft, input.characterId);
+    draft.characters.splice(draft.characters.indexOf(c), 1);
+    for (const s of draft.sequences) for (const g of s.voiceGroups || []) if (g.characterId === c.id) delete g.characterId;
+    return { project: finish(draft), characterId: c.id };
+  }
+
+  // ---------------------------------------------------------------- 画面の形・マーカー
+
+  /**
+   * 画面の大きさ（比率）・はめ込み・背景。既定（contain・black）は、書かずに消す。置いてあるものの位置と大きさは変えない。
+   * width・height は 2〜8192 の偶数（実験的な初期値）。
+   * @param {any} project @param {{width?: number, height?: number, fit?: string, background?: string, migration?: any}} input
+   */
+  function setFormat(project, input) {
+    requireKeys(input, ['width', 'height', 'fit', 'background', 'migration']);
+    const { draft, seq } = open(project, input.migration);
+    const before = JSON.stringify(seq);
+    for (const k of /** @type {const} */ (['width', 'height'])) {
+      const v = input[k];
+      if (v === undefined) continue;
+      if (!(Number.isSafeInteger(v) && v >= 2 && v <= 8192 && v % 2 === 0)) throw fail('INPUT_INVALID', k + ' は 2〜8192 の偶数');
+      seq[k] = v;
+    }
+    if (input.fit !== undefined) { if (input.fit === 'contain') delete seq.fit; else seq.fit = input.fit; }
+    if (input.background !== undefined) { if (input.background === 'black') delete seq.background; else seq.background = input.background; }
+    requireChange(seq, before);
+    return { project: finishInput(draft) };
+  }
+
+  /** @param {any} seq @param {unknown} id */
+  const markerOf = (seq, id) => {
+    const m = (seq.markers || []).find((/** @type {any} */ x) => x.id === id);
+    if (!m) throw fail('MARKER_NOT_FOUND', 'マーカーが無い');
+    return m;
+  };
+  /** マーカーを置く。時刻は編集の先頭から。場面を直しても、マーカーの時刻は動かない。 @param {any} project @param {{markerId: string, timeUs: number, name?: string, color?: string, migration?: any}} input */
+  function addMarker(project, input) {
+    requireKeys(input, ['markerId', 'timeUs', 'name', 'color', 'migration']);
+    const { draft, seq } = open(project, input.migration);
+    const id = requireId(input.markerId, 'markerId');
+    if ((seq.markers || []).some((/** @type {any} */ m) => m.id === id)) throw fail('DUPLICATE_ID', 'マーカーの ID が使われている');
+    seq.markers = [...(seq.markers || []), copy({ id, timeUs: requireInt(input.timeUs, 'timeUs'), name: input.name, color: input.color })].sort((a, b) => a.timeUs - b.timeUs);
+    return { project: finishInput(draft), markerId: id };
+  }
+  /** @param {any} project @param {{markerId: string, timeUs?: number, name?: string|null, color?: string|null}} input */
+  function setMarker(project, input) {
+    requireKeys(input, ['markerId', 'timeUs', 'name', 'color']);
+    const { draft, seq } = open(project);
+    const m = markerOf(seq, input.markerId);
+    const before = JSON.stringify(m);
+    if (input.timeUs !== undefined) m.timeUs = requireInt(input.timeUs, 'timeUs');
+    for (const k of /** @type {const} */ (['name', 'color'])) { if (input[k] === null) delete m[k]; else if (input[k] !== undefined) m[k] = input[k]; }
+    requireChange(m, before);
+    seq.markers.sort((/** @type {any} */ a, /** @type {any} */ b) => a.timeUs - b.timeUs);
+    return { project: finishInput(draft), markerId: m.id };
+  }
+  /** @param {any} project @param {{markerId: string}} input */
+  function deleteMarker(project, input) {
+    requireKeys(input, ['markerId']);
+    const { draft, seq } = open(project);
+    seq.markers.splice(seq.markers.indexOf(markerOf(seq, input.markerId)), 1);
+    return { project: finish(draft), markerId: input.markerId };
+  }
+
+  // ---------------------------------------------------------------- まとめて削除・移動
+
+  /** 選んだ ID を、主の場面とそれ以外に分ける。一緒に選んだ映像の組の音は、映像に任せる。 @param {any} seq @param {unknown} clipIds */
+  function selection(seq, clipIds) {
+    const found = requireIds(clipIds, 'clipIds').map(id => findAny(seq, id));
+    const videoGroups = new Set(found.filter(f => f.clip.kind === 'video').map(f => f.clip.linkedGroupId));
+    const rest = found.filter(f => !(f.kind === 'audio' && f.clip.linkedGroupId !== undefined && videoGroups.has(f.clip.linkedGroupId)));
+    if (rest.some(f => f.kind === 'audio' && f.clip.linkedGroupId !== undefined)) throw fail('LINKED_AUDIO', '動画の音は、映像と別に動かせない・消せない');
+    return { scenes: rest.filter(f => f.kind === 'main'), items: rest.filter(f => f.kind !== 'main') };
+  }
+
+  /** 場面も足したものも、まとめて消す。 @param {any} project @param {{clipIds: string[], gapPolicy?: 'ripple'|'keep', migration?: any}} input */
+  function deleteSelection(project, input) {
+    requireKeys(input, ['clipIds', 'gapPolicy', 'migration']);
+    const start = begin(project, input.migration);
+    const { seq } = open(start);
+    const { scenes, items } = selection(seq, input.clipIds);
+    let p = start;
+    if (items.length) p = v2.deleteItems(p, { clipIds: items.map(f => f.clip.id) }).project;
+    if (scenes.length) p = v2.deleteClips(p, { clipIds: scenes.map(f => f.clip.id), ...(input.gapPolicy === undefined ? {} : { gapPolicy: input.gapPolicy }) }).project;
+    const result = collapse(start, p);
+    const left = new Set(allClips(open(result).seq).map(c => c.id));
+    return { project: result, deletedClipIds: allClips(seq).map(c => c.id).filter(id => !left.has(id)) };
+  }
+
+  /**
+   * まとめて同じ時間だけ動かす。場面の上にあって場面についていくものは、場面と一緒に動く（2 回は動かさない）。
+   * 場面が、選んでいない場面に重なるなら OVERLAP（何も動かない）。
+   * @param {any} project @param {{clipIds: string[], deltaUs: number, migration?: any}} input
+   */
+  function moveSelection(project, input) {
+    requireKeys(input, ['clipIds', 'deltaUs', 'migration']);
+    const d = requireInt(input.deltaUs, 'deltaUs');
+    if (d === 0) throw fail('NO_CHANGE', 'deltaUs が 0');
+    const start = begin(project, input.migration);
+    const { seq } = open(start);
+    const { scenes, items } = selection(seq, input.clipIds);
+    const moved = scenes.map(f => f.clip);
+    const carried = (/** @type {any} */ f) => f.track.followMode === 'follow-main' && moved.some(s => s.timelineStartUs <= f.clip.timelineStartUs && f.clip.timelineStartUs < s.timelineEndUs);
+    const free = items.filter(f => !carried(f)).map(f => f.clip.id);
+    let p = start;
+    for (const s of moved.slice().sort((a, b) => (d > 0 ? b.timelineStartUs - a.timelineStartUs : a.timelineStartUs - b.timelineStartUs))) {
+      p = v2.moveClip(p, { clipId: s.id, startUs: sceneOf(p, s.id).timelineStartUs + d }).project;
+    }
+    if (free.length) p = shiftItems(p, free, d);
+    return { project: collapse(start, p), clipIds: input.clipIds.slice() };
+  }
+
+  /** 主でない段のクリップを d だけ動かす（声と字幕の組の相手も）。 @param {any} project @param {string[]} ids @param {number} d */
+  function shiftItems(project, ids, d) {
+    const { draft, seq, excess } = open(project);
+    const all = [...new Set(ids.flatMap(id => { const g = groupOf(seq, id); return g ? [g.textClipId, g.audioClipId] : [id]; }))];
+    const found = all.map(id => findAny(seq, id));
+    for (const f of found) f.track.clips.splice(f.track.clips.indexOf(f.clip), 1);
+    for (const f of found.sort((a, b) => a.clip.timelineStartUs - b.clip.timelineStartUs)) {
+      if (f.track.locked) throw fail('TRACK_LOCKED', 'ロックした段は変えられない', { trackId: f.track.id });
+      f.clip.timelineStartUs += d;
+      f.clip.timelineEndUs += d;
+      requireInsideMain(seq, f.clip.timelineStartUs);
+      placeClip(seq, f.clip, { kind: f.kind, followMode: f.track.followMode, below: f.kind !== 'audio' && f.track.zOrder < mainTrack(seq).zOrder, first: f.track });
+    }
+    rebuildLinkedAudio(seq, draft.assets);
+    guardEffects(seq, excess);
+    return finish(draft);
+  }
+
+  /** atUs に近い方の場面の境目（その場面の前に入れる、の ID。末尾なら undefined）。 @param {any[]} clips @param {number} atUs */
+  function boundaryAt(clips, atUs) {
+    const list = sortByStart(clips.slice());
+    const i = list.findIndex(c => atUs < c.timelineEndUs);
+    if (i < 0) return undefined;
+    const c = list[i];
+    return atUs - c.timelineStartUs < c.timelineEndUs - atUs ? c.id : list[i + 1] && list[i + 1].id;
+  }
+
+  /** 主の場面を、atUs に近い境目へ並べ直す（ID と中身はそのまま。選んだ順は今の並び）。 @param {any} project @param {string[]} ids @param {number} atUs */
+  function relocate(project, ids, atUs) {
+    const { draft, seq, main, excess } = open(project);
+    let target = boundaryAt(main.clips.filter((/** @type {any} */ c) => !ids.includes(c.id)), atUs);
+    const links = unfold(seq, main);
+    const shadow = shadowOf(draft, seq, main);
+    const all = sortByStart(copy(shadow.project.sequences[0].videoTracks[0].clips));
+    const moving = all.filter((/** @type {any} */ c) => ids.includes(c.id)), rest = all.filter((/** @type {any} */ c) => !ids.includes(c.id));
+    let removed = 0;
+    for (const c of all) {
+      if (ids.includes(c.id)) removed += lengthOf(c);
+      else { c.timelineStartUs -= removed; c.timelineEndUs -= removed; }
+    }
+    let at = target === undefined ? rest.reduce((/** @type {number} */ m, /** @type {any} */ c) => Math.max(m, c.timelineEndUs), 0) : rest.find((/** @type {any} */ c) => c.id === target).timelineStartUs;
+    const total = moving.reduce((/** @type {number} */ n, /** @type {any} */ c) => n + lengthOf(c), 0);
+    for (const c of rest) if (c.timelineStartUs >= at) { c.timelineStartUs += total; c.timelineEndUs += total; }
+    for (const c of moving) { const len = lengthOf(c); c.timelineStartUs = at; c.timelineEndUs = at + len; at += len; }
+    return settle({ draft, seq, main, shadow, excess, links }, sortByStart(all)).project;
+  }
+
+  /**
+   * ヘッドへ移動: 選んだもののうち、いちばん早い始まりを atUs にする。
+   * 場面がほかの場面に重なるときは、atUs に近い場面の境目へ入れ直す（並べ替え）。
+   * @param {any} project @param {{clipIds: string[], atUs: number, migration?: any}} input
+   */
+  function moveToHead(project, input) {
+    requireKeys(input, ['clipIds', 'atUs', 'migration']);
+    const at = requireInt(input.atUs, 'atUs');
+    if (at < 0) throw fail('NEGATIVE_TIME', '位置が 0 未満');
+    const start = begin(project, input.migration);
+    const { seq } = open(start);
+    const { scenes, items } = selection(seq, input.clipIds);
+    const from = Math.min(...[...scenes, ...items].map(f => f.clip.timelineStartUs));
+    if (at === from) throw fail('NO_CHANGE', 'もうその位置にある');
+    try {
+      return { project: moveSelection(start, { clipIds: input.clipIds, deltaUs: at - from }).project, clipIds: input.clipIds.slice() };
+    } catch (e) {
+      if (!scenes.length || /** @type {any} */ (e).code !== 'OVERLAP') throw e;
+    }
+    let p = relocate(start, scenes.map(f => f.clip.id), at);
+    const now = open(p).seq;
+    const free = items.filter(f => !(f.track.followMode === 'follow-main' && scenes.some(s => s.clip.timelineStartUs <= f.clip.timelineStartUs && f.clip.timelineStartUs < s.clip.timelineEndUs))).map(f => findAny(now, f.clip.id).clip);
+    if (free.length) {
+      const d = at - Math.min(...free.map(c => c.timelineStartUs));
+      if (d !== 0) p = shiftItems(p, free.map(c => c.id), d);
+    }
+    return { project: collapse(start, p), clipIds: input.clipIds.slice() };
+  }
+
+  // ---------------------------------------------------------------- コピー・貼付け・複製
+
+  /**
+   * コピー。編集データは変えない（命令ではないので、履歴には入れない）。返した値を pasteClips に渡す。
+   * @param {any} project @param {{clipIds: string[], migration?: any}} input
+   */
+  function copyClips(project, input) {
+    requireKeys(input, ['clipIds', 'migration']);
+    const { draft, seq } = open(project, input.migration);
+    const { scenes, items } = selection(seq, input.clipIds);
+    const picked = [...items];
+    // 声と字幕の組は、相手も一緒に写す
+    for (const f of items) {
+      const g = groupOf(seq, f.clip.id);
+      if (g) for (const id of [g.textClipId, g.audioClipId]) if (!picked.some(x => x.clip.id === id)) picked.push(findAny(seq, id));
+    }
+    const origin = Math.min(...(scenes.length ? scenes : picked).map(f => f.clip.timelineStartUs));
+    const soundOf = (/** @type {any} */ c) => c.linkedGroupId === undefined ? undefined : allClips(seq).find(a => a.kind === 'audio' && a.linkedGroupId === c.linkedGroupId);
+    const entry = (/** @type {any} */ f) => {
+      const sound = f.clip.kind === 'video' ? soundOf(f.clip) : undefined;
+      return {
+        kind: f.kind, offsetUs: f.clip.timelineStartUs - origin, clip: copy(f.clip),
+        followMode: f.track.followMode, below: (f.kind === 'video' || f.kind === 'text') && f.track.zOrder < mainTrack(seq).zOrder,
+        ...(sound ? { sound: Object.fromEntries(AUDIO_SETTINGS.filter(k => k in sound).map(k => [k, sound[k]])) } : {})
+      };
+    };
+    const list = [...scenes.sort((a, b) => a.clip.timelineStartUs - b.clip.timelineStartUs), ...picked].map(entry);
+    const assetIds = new Set(list.map(e => e.clip.assetId));
+    const ids = new Set(list.map(e => e.clip.id));
+    return copy({
+      format: CLIPBOARD_FORMAT, items: list,
+      assets: draft.assets.filter((/** @type {any} */ a) => assetIds.has(a.id)),
+      voiceGroups: (seq.voiceGroups || []).filter((/** @type {any} */ g) => ids.has(g.textClipId) && ids.has(g.audioClipId))
+    });
+  }
+
+  /**
+   * 貼付け。場面は atUs に近い場面の境目へ差し込む（後ろは場面の長さだけ動く）。そのほかは、貼った場面（無ければ atUs）からの同じずれの位置の、空いている段へ。
+   * newIds（元の ID → 新しい ID）を省くと、決まった作り方で作る。返す idMap は、元の ID → 新しい ID。
+   * @param {any} project @param {{clipboard: any, atUs: number, newIds?: Record<string, string>, migration?: any}} input
+   */
+  function pasteClips(project, input) {
+    requireKeys(input, ['clipboard', 'atUs', 'newIds', 'migration']);
+    const board = input.clipboard;
+    if (!isObj(board) || board.format !== CLIPBOARD_FORMAT || !Array.isArray(board.items) || !board.items.length) throw fail('INPUT_INVALID', 'clipboard（copyClips の戻り値）が要る');
+    const at = requireInt(input.atUs, 'atUs');
+    if (at < 0) throw fail('NEGATIVE_TIME', '位置が 0 未満');
+    const { draft, seq, main, excess } = open(project, input.migration);
+    for (const a of board.assets) {
+      const known = draft.assets.find((/** @type {any} */ x) => x.id === a.id);
+      if (!known) draft.assets.push(copy(a));
+      else if (!sameValue(known.fingerprint, a.fingerprint) || known.kind !== a.kind) throw fail('ASSET_CONFLICT', '同じ assetId で、中身の違う素材がある');
+    }
+    /** @type {Record<string, string>} */
+    const idMap = {};
+    const taken = new Set(allClips(seq).map((/** @type {any} */ c) => c.id));
+    for (const e of board.items) {
+      const given = input.newIds && input.newIds[e.clip.id];
+      let id = given;
+      if (given === undefined) { id = e.clip.id; for (let n = 2; taken.has(id); n++) id = [...e.clip.id].slice(0, 240).join('') + '~' + n; }
+      requireId(id, '新しいクリップ ID');
+      if (taken.has(id)) throw fail('DUPLICATE_ID', 'クリップ ID ' + id + ' は使われている');
+      taken.add(id);
+      idMap[e.clip.id] = /** @type {string} */ (id);
+    }
+    const scenes = board.items.filter((/** @type {any} */ e) => e.kind === 'main'), items = board.items.filter((/** @type {any} */ e) => e.kind !== 'main');
+    const images = items.filter((/** @type {any} */ e) => e.clip.kind === 'image').length;
+    if (images && overlayClips(seq).length + images > limits.overlay) throw fail('OVERLAY_TOO_MANY', '重ねた写真は ' + limits.overlay + ' 枚まで');
+    const itemOrigin = scenes.length ? 0 : Math.min(...items.map((/** @type {any} */ e) => e.offsetUs));
+
+    /** 場面以外を置く（base = ずれ 0 の位置）。 @param {number} base */
+    const placeItems = base => {
+      for (const e of items) {
+        const clip = copy(e.clip);
+        const len = lengthOf(clip);
+        clip.id = idMap[e.clip.id];
+        clip.timelineStartUs = Math.max(0, base + e.offsetUs - itemOrigin);
+        clip.timelineEndUs = clip.timelineStartUs + len;
+        requireInsideMain(seq, clip.timelineStartUs);
+        if (clip.linkedGroupId !== undefined) clip.linkedGroupId = newGroupId(seq, 'g-' + clip.id);
+        placeClip(seq, clip, { kind: e.kind, followMode: e.followMode, below: e.below });
+      }
+      rebuildLinkedAudio(seq, draft.assets);
+      applySounds(items);
+      for (const g of board.voiceGroups) {
+        let id = g.id;
+        for (let n = 2; (seq.voiceGroups || []).some((/** @type {any} */ x) => x.id === id); n++) id = g.id + '~' + n;
+        const group = { ...copy(g), id, textClipId: idMap[g.textClipId], audioClipId: idMap[g.audioClipId] };
+        if (group.characterId !== undefined && !(draft.characters || []).some((/** @type {any} */ c) => c.id === group.characterId)) delete group.characterId;
+        seq.voiceGroups = [...(seq.voiceGroups || []), group];
+      }
+    };
+    /** 作り直した組の音に、写した設定を付ける。 @param {any[]} entries */
+    function applySounds(entries) {
+      for (const e of entries) {
+        if (!e.sound) continue;
+        const video = allClips(seq).find((/** @type {any} */ c) => c.id === idMap[e.clip.id]);
+        const audio = allClips(seq).find((/** @type {any} */ c) => c.kind === 'audio' && video.linkedGroupId !== undefined && c.linkedGroupId === video.linkedGroupId);
+        if (audio) Object.assign(audio, e.sound, fitFades(e.sound.fadeInUs, e.sound.fadeOutUs, lengthOf(audio)));
+      }
+    }
+
+    if (!scenes.length) {
+      placeItems(at);
+      guardEffects(seq, excess);
+      return { project: finish(draft), idMap };
+    }
+    const target = boundaryAt(main.clips, at);
+    const links = unfold(seq, main);
+    let pos = target === undefined ? mainDurationUs(seq) : main.clips.find((/** @type {any} */ c) => c.id === target).timelineStartUs;
+    const insertAt = pos, total = scenes.reduce((/** @type {number} */ n, /** @type {any} */ e) => n + lengthOf(e.clip), 0);
+    const shadow = shadowOf(draft, seq, main);
+    const after = copy(shadow.project.sequences[0].videoTracks[0].clips);
+    for (const c of after) if (c.timelineStartUs >= insertAt) { c.timelineStartUs += total; c.timelineEndUs += total; }
+    for (const e of scenes) {
+      const len = lengthOf(e.clip), image = e.clip.kind === 'image';
+      after.push({
+        kind: 'video', id: idMap[e.clip.id], assetId: e.clip.assetId, streamId: image ? 'image' : e.clip.streamId,
+        timelineStartUs: pos, timelineEndUs: pos + len,
+        sourceInUs: image ? limits.imageBase : e.clip.sourceInUs, sourceOutUs: image ? limits.imageBase + len : e.clip.sourceOutUs,
+        transform: copy(e.clip.transform)
+      });
+      pos += len;
+    }
+    /** 差し込んだ場面に、写した暗さ・番号 5 の項目・組の印を付ける。 @param {any[]} clips */
+    const newVideo = clips => {
+      for (const e of scenes) {
+        const c = clips.find(x => x.id === idMap[e.clip.id]);
+        Object.assign(c, fitSceneFades(e.clip.fadeInUs || 0, e.clip.fadeOutUs || 0, lengthOf(c)));
+        for (const k of PICTURE_EXTRA_KEYS) if (k !== 'transitionType' && k in e.clip) c[k] = copy(e.clip[k]);
+        if (e.clip.linkedGroupId !== undefined) c.linkedGroupId = newGroupId(seq, 'g-' + c.id);
+      }
+    };
+    const finishItems = () => {
+      applySounds(scenes);
+      placeItems(seq.videoTracks.flatMap((/** @type {any} */ t) => t.clips).find((/** @type {any} */ c) => c.id === idMap[scenes[0].clip.id]).timelineStartUs);
+    };
+    const settled = settle({ draft, seq, main, shadow, excess, links, newVideo, after: finishItems }, sortByStart(after), (/** @type {number} */ s) => (s >= insertAt ? total : 0));
+    return { project: settled.project, idMap };
+  }
+
+  /** 複製: 選んだものの直後に貼る（場面の後ろ。足したものだけなら、その終わりの位置。動画の終わりより後ろになるなら、同じ位置の別の段）。 @param {any} project @param {{clipIds: string[], newIds?: Record<string, string>, migration?: any}} input */
+  function duplicateClips(project, input) {
+    requireKeys(input, ['clipIds', 'newIds', 'migration']);
+    const clipboard = copyClips(project, { clipIds: input.clipIds, ...(input.migration === undefined ? {} : { migration: input.migration }) });
+    const { seq } = open(project, input.migration);
+    const scenes = clipboard.items.filter((/** @type {any} */ e) => e.kind === 'main');
+    const list = scenes.length ? scenes : clipboard.items;
+    let at = Math.max(...list.map((/** @type {any} */ e) => e.clip.timelineEndUs));
+    if (!scenes.length && at >= mainDurationUs(seq)) at = Math.min(...list.map((/** @type {any} */ e) => e.clip.timelineStartUs));
+    return pasteClips(project, { clipboard, atUs: at, ...(input.newIds === undefined ? {} : { newIds: input.newIds }), ...(input.migration === undefined ? {} : { migration: input.migration }) });
+  }
+
+  // ---------------------------------------------------------------- フリーズ・無音の削除
+
+  /**
+   * フリーズ: 場面の atUs の位置に、静止画の場面を差し込む（端なら、場面の前か後ろ）。
+   * asset は、呼び出し側がその瞬間の絵を画像にして保存庫に入れたもの（この部品は絵を作らない。大きさ・向きは元の動画の見た目と同じにする）。
+   * 見せ方・見た目は写す。キーフレームがあれば、その瞬間の値で止める。
+   * @param {any} project @param {{clipId: string, atUs: number, durationUs: number, asset: any, freezeClipId: string, rightClipId?: string, migration?: any}} input
+   */
+  function freezeFrame(project, input) {
+    requireKeys(input, ['clipId', 'atUs', 'durationUs', 'asset', 'freezeClipId', 'rightClipId', 'migration']);
+    const at = requireInt(input.atUs, 'atUs');
+    const start = begin(project, input.migration);
+    const { main } = open(start);
+    const clips = sortByStart(main.clips.slice());
+    const i = clips.findIndex((/** @type {any} */ c) => c.id === input.clipId);
+    if (i < 0) throw fail('CLIP_NOT_FOUND', '場面が無い');
+    const clip = clips[i];
+    if (clip.kind !== 'video') throw fail('UNSUPPORTED_CLIP_KIND', 'フリーズできるのは、動画の場面だけ');
+    if (at < clip.timelineStartUs || at > clip.timelineEndUs) throw fail('SPLIT_OUT_OF_RANGE', '位置が場面の外');
+    let p = start, beforeClipId = at === clip.timelineStartUs ? clip.id : clips[i + 1] && clips[i + 1].id;
+    if (at > clip.timelineStartUs && at < clip.timelineEndUs) {
+      beforeClipId = requireId(input.rightClipId, 'rightClipId');
+      p = v2.splitClip(p, { clipId: clip.id, atUs: at, newClipId: beforeClipId }).project;
+    }
+    p = v2.addImageClip(p, { asset: input.asset, clipId: input.freezeClipId, durationUs: input.durationUs, ...(beforeClipId === undefined ? {} : { beforeClipId }) }).project;
+    const { draft, seq } = open(p);
+    const still = findAny(seq, input.freezeClipId).clip;
+    const local = Math.min(at - clip.timelineStartUs, lengthOf(clip));
+    const transform = { ...clip.transform };
+    for (const [property, points] of Object.entries(clip.keyframes || {})) {
+      const v = sampleKeyframes(/** @type {any[]} */ (points), local);
+      if (property === 'position') Object.assign(transform, { positionX: v.x, positionY: v.y });
+      else if (property === 'scale') Object.assign(transform, { scaleX: v.x, scaleY: v.y });
+      else transform[property === 'rotation' ? 'rotationDeg' : 'opacity'] = v.value;
+    }
+    still.transform = transform;
+    if (clip.look) still.look = copy(clip.look);
+    return { project: collapse(start, finishInput(draft)), freezeClipId: still.id };
+  }
+
+  /**
+   * 無音の区間をまとめて削除して詰める。区間（編集の時刻）は呼び出し側が渡す（この部品は音を調べない）。
+   * 区間はコマの内側に寄せる（頼まれたより多くは切らない）。前後が混ざっている時間は切らない。切れた部分の上にあった文字・効果音は、場面の削除と同じく一緒に消える。
+   * @param {any} project @param {{ranges: {startUs: number, endUs: number}[], migration?: any}} input
+   */
+  function removeSilence(project, input) {
+    requireKeys(input, ['ranges', 'migration']);
+    if (!Array.isArray(input.ranges) || input.ranges.length < 1 || input.ranges.length > SILENCE_RANGE_LIMIT) throw fail('INPUT_INVALID', 'ranges は 1〜' + SILENCE_RANGE_LIMIT + ' 個');
+    const sorted = input.ranges.map(r => {
+      requireKeys(r, ['startUs', 'endUs']);
+      const s = requireInt(r.startUs, 'startUs'), e = requireInt(r.endUs, 'endUs');
+      if (s < 0 || e <= s) throw fail('INPUT_INVALID', '区間は 0 ≤ startUs < endUs');
+      return { s, e };
+    }).sort((a, b) => a.s - b.s);
+    /** @type {{s: number, e: number}[]} */
+    const ranges = [];
+    for (const r of sorted) {
+      const last = ranges[ranges.length - 1];
+      if (last && r.s <= last.e) last.e = Math.max(last.e, r.e); else ranges.push({ ...r });
+    }
+    const start = begin(project, input.migration);
+    const first = open(start);
+    const rate = first.seq.frameRate;
+    const up = (/** @type {number} */ t) => { const k = grid.usToFrame(t, rate); return grid.frameToUs(k, rate) === t ? t : grid.frameToUs(k + 1, rate); };
+    const down = (/** @type {number} */ t) => grid.frameToUs(grid.usToFrame(t, rate), rate);
+    let p = start;
+    const removed = { text: /** @type {string[]} */ ([]), audio: /** @type {string[]} */ ([]), video: /** @type {string[]} */ ([]) };
+    // 後ろの区間から切る（前の区間の時刻が変わらない）
+    for (const range of ranges.reverse()) {
+      const clips = sortByStart(open(p).main.clips.slice());
+      for (let i = clips.length - 1; i >= 0; i--) {
+        const c = clips[i], next = clips[i + 1];
+        // 混ざっている時間は、境目ちょうどでも分けられないので、1 マイクロ秒内側にする
+        const head = c.crossfadeInUs || 0, tail = (next && next.crossfadeInUs) || 0;
+        const lo = c.timelineStartUs + (head ? head + 1 : 0), hi = c.timelineEndUs - (tail ? tail + 1 : 0);
+        if (Math.max(range.s, lo) >= Math.min(range.e, hi)) continue;
+        const from = range.s <= c.timelineStartUs && !head ? c.timelineStartUs : up(Math.max(range.s, lo));
+        const to = range.e >= c.timelineEndUs && !tail ? c.timelineEndUs : down(Math.min(range.e, hi));
+        if (to - from < Math.floor(1e6 * rate.den / rate.num)) continue;
+        const now = open(p).seq;
+        let id = c.id, q = p;
+        try {
+          if (to < c.timelineEndUs) q = v2.splitClip(q, { clipId: id, atUs: to, newClipId: newClipIdFor(now, c.id) }).project;
+          if (from > c.timelineStartUs) {
+            const middle = newClipIdFor(open(q).seq, c.id);
+            q = v2.splitClip(q, { clipId: id, atUs: from, newClipId: middle }).project;
+            id = middle;
+          }
+        } catch (e) {
+          // 元の範囲の丸めで長さが 0 になる、ごく短い端は、切らずに残す
+          if (/** @type {any} */ (e).code === 'ZERO_LENGTH') continue;
+          throw e;
+        }
+        const r = v2.deleteClips(q, { clipIds: [id] });
+        removed.text.push(...r.removedTextClipIds);
+        removed.audio.push(...r.removedAudioClipIds);
+        removed.video.push(...r.removedVideoClipIds);
+        p = r.project;
+      }
+    }
+    return { project: collapse(start, p), removedTextClipIds: removed.text, removedAudioClipIds: removed.audio, removedVideoClipIds: removed.video, removedUs: mainDurationUs(first.seq) - mainDurationUs(open(p).seq) };
+  }
+
+  return {
+    commands: {
+      setLook, addKeyframe, moveKeyframe, deleteKeyframe, setKeyframeCurve, setAnimation, setTransition, setClipAudio,
+      addTrack, setTrack, addOverlayVideo, splitItem, setItemSpeed, unlinkClips, linkClips,
+      createVoiceGroup, setVoiceGroup, addCharacter, setCharacter, deleteCharacter,
+      setFormat, addMarker, setMarker, deleteMarker,
+      deleteSelection, moveSelection, moveToHead, pasteClips, duplicateClips, freezeFrame, removeSilence
+    },
+    copyClips
+  };
+}
