@@ -1,0 +1,32 @@
+/* 「トランジション」と「エフェクト」の欄（VS-68）。大きさ・色は実験的な初期値。 */
+.ui2-drawer[data-view="transition"] > section[data-view="transition"], .ui2-drawer[data-view="effect"] > section[data-view="effect"] { display: block; }
+.ui2-drawer h3 { margin: 12px 0 4px; font-size: 12px; color: var(--fg2); }
+.fx-cards { display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; padding: 4px 2px 8px; }
+.ui2 .fx-card { flex: none; width: 84px; min-height: 76px; padding: 4px; display: flex; flex-direction: column; align-items: center; gap: 4px; border: 1px solid var(--edge); border-radius: 4px; background: var(--p2); color: var(--fg); font: inherit; font-size: 12px; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.ui2 .fx-card[aria-pressed="true"] { border-color: var(--ac); box-shadow: inset 0 0 0 2px var(--ac); }
+.ui2 .fx-card:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* 図: 前の場面（灰）と後ろの場面（緑） */
+.fx-icon { position: relative; display: block; width: 68px; height: 40px; overflow: hidden; border-radius: 2px; background: #000; }
+.fx-icon i { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; background: #8a909c; }
+.fx-icon i + i { background: #5fc9bd; }
+.fx-icon-none i { width: 50%; }
+.fx-icon-none i + i { left: 50%; }
+.fx-icon-mix i + i { background: linear-gradient(to right, transparent, #5fc9bd); }
+.fx-icon-fade-black i { width: 100%; background: linear-gradient(to right, #8a909c, #000 50%, #5fc9bd); }
+.fx-icon-fade-black i + i, .fx-icon-fade-white i + i { display: none; }
+.fx-icon-fade-white i { background: linear-gradient(to right, #8a909c, #fff 50%, #5fc9bd); }
+.fx-icon-slide-left i { width: 45%; }
+.fx-icon-slide-left i + i { left: 45%; width: 55%; clip-path: polygon(30% 0, 100% 0, 100% 100%, 30% 100%, 0 50%); }
+.fx-icon-slide-right i { left: 55%; width: 45%; }
+.fx-icon-slide-right i + i { left: 0; width: 55%; clip-path: polygon(0 0, 70% 0, 100% 50%, 70% 100%, 0 100%); }
+.fx-icon-slide-up i { bottom: auto; height: 45%; }
+.fx-icon-slide-up i + i { top: 45%; bottom: 0; height: auto; clip-path: polygon(50% 0, 100% 30%, 100% 100%, 0 100%, 0 30%); }
+.fx-icon-slide-down i { top: 55%; }
+.fx-icon-slide-down i + i { top: 0; bottom: 45%; clip-path: polygon(0 0, 100% 0, 100% 70%, 50% 100%, 0 70%); }
+.fx-icon-zoom i + i { top: 8px; bottom: 8px; left: 14px; width: 40px; border: 2px solid #fff; box-sizing: border-box; }
+
+.fx-select { display: grid; grid-template-columns: 5em minmax(0, 1fr); align-items: center; gap: 6px; margin: 6px 0; font-size: 12px; }
+.fx-select select, .fx-select input { min-height: 44px; box-sizing: border-box; width: 100%; border: 1px solid var(--edge); border-radius: 4px; background: var(--p2); color: var(--fg); font: inherit; font-size: 16px; padding: 2px 6px; }
+.fx-anim { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.ui2 #fxChroma, .ui2 #fxMaskInvert, .ui2 #fxReset { width: 100%; min-height: 44px; margin-top: 6px; }

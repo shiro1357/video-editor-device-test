@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src blob:; connect-src 'none'; font-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>VS-01c 映像プレビューの確認（音なし）</title>
+<link rel="stylesheet" href="./preview/check-page.css">
+<script type="module" src="./preview/check-page.js"></script>
+</head>
+<body>
+<header>
+  <h1>映像プレビューの確認（VS-01c・音なし）</h1>
+  <div class="notice" id="notice">
+    <p><strong>注意:</strong> 画面が黒くなる・固まる・エラーが出るなどの異常があれば、<strong>ページを閉じて、再試行せずに報告</strong>してください。</p>
+    <p>このページは音を出しません（音声は省いています）。<strong>色の正確さは、このページでは確かめていません。</strong>動画はこの端末の中だけで処理し、保存も外部への送信もしません。</p>
+  </div>
+  <p id="moduleStatus" class="muted">部品を読み込み中…</p>
+</header>
+
+<main>
+<section>
+  <h2>1. 端末を選ぶ</h2>
+  <div class="choices" role="radiogroup" aria-label="端末">
+    <label class="choice"><input type="radio" name="device" value="windows-pc"> Windows PC</label>
+    <label class="choice"><input type="radio" name="device" value="ipad-10th"> iPad 第10世代</label>
+    <label class="choice"><input type="radio" name="device" value="ipad-a16"> iPad A16</label>
+  </div>
+  <p class="muted">自動では推測しません。必ず選んでください。</p>
+</section>
+
+<section>
+  <h2>2. 動画を選ぶ（H.264 の MP4）</h2>
+  <div class="row">
+    <label class="btn file-btn" id="fileLabel"><input type="file" id="fileInput" accept="video/mp4,.mp4" disabled> 動画を選ぶ</label>
+    <button type="button" class="btn" id="closeBtn" disabled>閉じる</button>
+  </div>
+  <p id="state" class="state">端末を選んでから、動画を選んでください。</p>
+  <div id="reason" class="reason" hidden></div>
+  <div id="colorWarning" class="warning" hidden></div>
+  <p id="audioNote" class="muted" hidden></p>
+</section>
+
+<section>
+  <div id="videoBox" class="video-box" aria-label="映像"></div>
+</section>
+
+<section>
+  <h2>3. 操作</h2>
+  <div class="row">
+    <button type="button" class="btn" id="playBtn" disabled>▶ 再生</button>
+    <button type="button" class="btn" id="pauseBtn" disabled>■ 停止</button>
+    <button type="button" class="btn" id="prevBtn" disabled>◀ 1コマ戻る</button>
+    <button type="button" class="btn" id="nextBtn" disabled>1コマ進む ▶</button>
+  </div>
+  <div class="row">
+    <label for="frameInput">コマ番号</label>
+    <input type="number" id="frameInput" min="0" step="1" value="0" inputmode="numeric" disabled>
+    <button type="button" class="btn" id="goBtn" disabled>移動</button>
+  </div>
+  <div class="row slider-row">
+    <input type="range" id="slider" min="0" max="0" step="1" value="0" disabled aria-label="移動用のスライダー">
+  </div>
+  <table class="info">
+    <tr><th>現在のコマ</th><td id="posText">-</td></tr>
+    <tr><th>頼んだコマ</th><td id="reqText">-</td></tr>
+    <tr><th>実際に出たコマ</th><td id="actText">-</td></tr>
+    <tr><th>分類</th><td id="clsText">-</td></tr>
+    <tr><th>状態</th><td id="opText">-</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>4. 決まった場所を確認</h2>
+  <p class="muted">コマ 0, 1, 2, 59, 60, 61, 116, 191, 225, 299, 300, 301, 305, 381, 0 の順に、1つずつ結果を待ってから移動します。判定できない結果・エラーが出たら、そこで止めます（自動ではやり直しません）。</p>
+  <div class="row">
+    <button type="button" class="btn" id="checkBtn" disabled>決まった場所を確認</button>
+    <button type="button" class="btn" id="checkStopBtn" disabled>確認を止める</button>
+  </div>
+  <p id="checkSummary" class="summary">-</p>
+  <table class="list" id="checkTable">
+    <thead><tr><th>#</th><th>コマ</th><th>実際に出たコマ</th><th>分類</th><th>メモ</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</section>
+
+<section>
+  <h2>5. 再生の記録</h2>
+  <p id="playSummary">-</p>
+</section>
+
+<section>
+  <h2>6. 記録</h2>
+  <div class="row">
+    <button type="button" class="btn" id="saveBtn">JSONを保存</button>
+    <button type="button" class="btn" id="copyBtn">JSONをコピー</button>
+  </div>
+  <p id="copyStatus" class="muted"></p>
+  <textarea id="copyArea" readonly hidden aria-label="記録（JSON）"></textarea>
+  <p class="muted">記録には、動画の中身・ファイル名・パスを入れていません。上限は 2,000 件です。</p>
+  <p id="resText" class="muted">残っている資源: -</p>
+</section>
+</main>
+</body>
+</html>
