@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; media-src blob:; connect-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>GPU で描く試作（VS-53-probe）</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--bd:#8888}
+@media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee}}
+body{margin:0;padding:12px;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif}
+h1{font-size:20px;margin:4px 0 8px}h2{font-size:17px;margin:18px 0 6px;border-bottom:1px solid var(--bd)}
+button,.filebtn{font:inherit;font-size:16px;min-height:48px;padding:10px 16px;margin:4px 6px 4px 0;border-radius:10px;border:1px solid var(--bd);background:#4a90e222;color:inherit;display:inline-flex;align-items:center;cursor:pointer;touch-action:manipulation}
+button:disabled,.filebtn.off{opacity:.45;cursor:not-allowed}
+.filebtn input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.opt label{display:inline-flex;align-items:center;min-height:48px;padding:0 14px;margin:4px 6px 4px 0;border:1px solid var(--bd);border-radius:10px}
+.opt input{width:22px;height:22px;margin-right:8px}
+table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0}th,td{border:1px solid var(--bd);padding:4px 6px;vertical-align:top;text-align:left}
+#status{min-height:1.6em;font-weight:bold}#alert{border:3px solid #b3261e;border-radius:12px;padding:8px 14px;margin:8px 0;font-weight:bold}
+pre{white-space:pre-wrap;word-break:break-all;font-size:12px;border:1px solid var(--bd);padding:8px;border-radius:8px;max-height:40vh;overflow:auto}
+canvas.view{width:100%;max-width:480px;aspect-ratio:16/9;background:#000;display:block}
+video{display:none}
+</style>
+</head>
+<body>
+<h1>GPU で描く試作 <small>VS-53-probe / 調査用・製品コードではない</small></h1>
+<p><small>色の調整・背景を抜く・モザイク・ぼかし・混合を、WebGL2 と Canvas 2D で描いて時間を測ります。<strong>測った数字だけ</strong>を出し、合格・不合格は表示しません。動画は端末の外へ送りません（外部へ接続できない設定です）。大きさは 1920×1080、各項目は 90 コマまでです。コマ数・効果の強さなどの数値は、どれも実験的な初期値です。</small></p>
+
+<h2>1. 端末と動画</h2>
+<div class="opt" id="dev">
+<label><input type="radio" name="dev" value="ipad-a16">iPad A16</label>
+<label><input type="radio" name="dev" value="ipad-10">iPad 第10世代</label>
+<label><input type="radio" name="dev" value="other">その他</label>
+</div>
+<div class="opt" id="winBox" hidden>
+<p>Windows の PC では、GPU に関する注意のため、既定では実行できません。動画も選べません（模様だけ）。</p>
+<label><input type="checkbox" id="winAck">模様だけで実行する（通常は押さない）</label>
+</div>
+<label class="filebtn" id="fileLabel">動画を 1 本選ぶ（無くてもよい）<input type="file" id="file" accept="video/*"></label>
+<button type="button" id="noFile">模様に戻す</button>
+<div id="fileInfo">動画なし（ページが描く模様で測ります）</div>
+
+<h2>2. 測る</h2>
+<button type="button" id="run" disabled>全項目を測る</button>
+<button type="button" id="stop" disabled>中止</button>
+<p><small>測っている間は、画面を消したり別のアプリへ移ったりしないでください（移ると止まります）。</small></p>
+<div id="status">準備しています…</div>
+<div id="alert" hidden></div>
+<canvas class="view" id="view" width="480" height="270"></canvas>
+<div id="out"></div>
+
+<h2>3. 結果の JSON</h2>
+<button type="button" id="save" disabled>JSON を保存</button>
+<pre id="json">（まだありません）</pre>
+<video id="video" muted playsinline preload="auto"></video>
+
+<!-- 計算だけの部分（DOM・WebGL・WebCodecs に触らない）。Node のテストがこの script 要素を取り出して実行する。 -->
+<script id="gp-core">
+'use strict';
+(function (G) {
+const FORMAT = 'vs53-gpu-probe/1';
+// ここの数値は、どれも実験的な初期値（承認された値ではない）
+const P = Object.freeze({
+  width: 1920, height: 1080, fps: 30, frames: 90, warmup: 3, sources: 8, bitrate: 8000000, keyEvery: 60, maxQueue: 6,
+  itemLimitMs: 30000, waitMs: 30000, liveLimitMs: 8000,
+  brightness: 1.1, contrast: 1.2, saturate: 1.3,
+  keyColor: [0, 200, 60], keyNear: 0.10, keySoft: 0.08, keyBack: [40, 40, 120],
+  mosaic: 32, blurSigma: 8, layers: [{ scale: 0.6, x: 0.25, y: 0.2, alpha: 0.7, mode: 'screen' }, { scale: 0.4, x: -0.25, y: -0.2, alpha: 0.7, mode: 'multiply' }]
+});
+const EFFECTS = Object.freeze([
+  { id: 'a', label: 'a そのまま' },
+  { id: 'b', label: 'b 色の調整（明るさ・コントラスト・鮮やかさ）', color: true },
+  { id: 'c', label: 'c 背景を抜く（緑）', key: true },
+  { id: 'd', label: 'd モザイク', mosaic: true },
+  { id: 'e', label: 'e ぼかし', blur: true },
+  { id: 'f', label: 'f 3 枚重ね＋混合（スクリーン・乗算）', layers: true },
+  { id: 'g', label: 'g 全部', color: true, key: true, mosaic: true, blur: true, layers: true }
+]);
+/** 色の確かめに使う四角。読むのは中央の 1 画素。 */
+const SQUARES = [[0, 0, 0], [255, 255, 255], [16, 16, 16], [128, 128, 128], [235, 235, 235], [255, 0, 0], [0, 255, 0], [0, 0, 255], [0, 255, 255], [255, 0, 255], [255, 255, 0], [224, 172, 140]]
+  .map((rgb, i) => ({ rgb, x: 120 + (i % 6) * 300, y: i < 6 ? 160 : 640, size: 180 })); // 上下で色が違うので、上下の逆転も差に出る
+
+function detectOs(n) {
+  const ua = String((n && n.userAgent) || ''), p = String((n && n.platform) || ''), d = String((n && n.uaDataPlatform) || '');
+  if (/Windows|Win64|WOW64/i.test(ua) || /^Win/i.test(p) || /^Win/i.test(d)) return 'windows';
+  if (/\biPad\b/.test(ua) || p === 'iPad' || (/Macintosh/.test(ua) && p === 'MacIntel' && Number(n.maxTouchPoints) > 1)) return 'ipados';
+  if (/Macintosh/.test(ua)) return 'macos';
+  if (/Android/.test(ua)) return 'android';
+  if (/Linux|CrOS/.test(ua)) return 'linux';
+  return 'other';
+}
+const canRun = (os, device, winAck) => (os === 'windows' ? winAck === true : ['ipad-a16', 'ipad-10', 'other'].includes(device));
+
+const round = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
+/** 先頭の準備分を除いた、1 コマの時間のまとめ（ミリ秒）。 */
+function stats(times, warmup) {
+  const t = times.slice(times.length > warmup ? warmup : 0), s = [...t].sort((a, b) => a - b), n = s.length;
+  if (!n) return null;
+  const at = q => s[Math.min(n - 1, Math.floor(q * n))];
+  return { frames: n, meanMs: round(t.reduce((a, b) => a + b, 0) / n), medianMs: round(at(0.5)), p95Ms: round(at(0.95)), maxMs: round(s[n - 1]) };
+}
+/** 読み戻した色と、決めた色の差（0〜255）。 @param {number[][]} got SQUARES と同じ並び */
+function colorDiff(got) {
+  const each = SQUARES.map((q, i) => ({ want: q.rgb, got: got[i].slice(0, 3), diff: Math.max(...q.rgb.map((v, c) => Math.abs(got[i][c] - v))) }));
+  return { maxDiff: Math.max(...each.map(e => e.diff)), meanDiff: round(each.reduce((a, e) => a + e.diff, 0) / each.length), squares: each };
+}
+const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
+const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const cbcr = (r, g, b) => { const y = 0.2126 * r + 0.7152 * g + 0.0722 * b; return [(b - y) / 1.8556, (r - y) / 1.5748]; };
+const KEY_CC = cbcr(...P.keyColor.map(v => v / 255));
+/** 緑を抜く濃さ（0 は抜く、1 は残す）。GPU の式と同じ。rgb は 0〜1。 */
+const keyAlpha = (r, g, b) => { const c = cbcr(r, g, b); return smooth(P.keyNear, P.keyNear + P.keySoft, Math.hypot(c[0] - KEY_CC[0], c[1] - KEY_CC[1])); };
+/** RGBA の並びを、抜いて背景の色に重ねる（Canvas 2D 側。画素を 1 つずつ）。 */
+function keyPixels(d) {
+  const [br, bg, bb] = P.keyBack;
+  for (let i = 0; i < d.length; i += 4) {
+    const a = keyAlpha(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255);
+    if (a >= 1) continue;
+    d[i] = br + (d[i] - br) * a; d[i + 1] = bg + (d[i + 1] - bg) * a; d[i + 2] = bb + (d[i + 2] - bb) * a;
+  }
+}
+/** 色の調整（画素を 1 つずつ。filter が無いときの Canvas 2D 側）。CSS の filter と同じ順で、段ごとに 0〜255 に収める。 */
+function colorPixels(d) {
+  const b = P.brightness, k = P.contrast, s = P.saturate, fit = v => (v < 0 ? 0 : v > 255 ? 255 : v);
+  const m = [0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s, 0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s, 0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s];
+  // 明るさとコントラストは、値ごとに先に作る
+  const lut = Float32Array.from({ length: 256 }, (_, v) => fit((fit(v * b) - 127.5) * k + 127.5));
+  for (let i = 0; i < d.length; i += 4) {
+    const r = lut[d[i]], g = lut[d[i + 1]], u = lut[d[i + 2]];
+    d[i] = m[0] * r + m[1] * g + m[2] * u; d[i + 1] = m[3] * r + m[4] * g + m[5] * u; d[i + 2] = m[6] * r + m[7] * g + m[8] * u;
+  }
+}
+/** ぼかし（画素を足し引きする箱のぼかしを 3 回。ガウスの近似）。端は、端の画素が続くとみなす。 */
+function blurPixels(d, w, h, sigma) {
+  // 3 回の箱の半径（分散の合計が sigma² に近くなる組）
+  const size = Math.sqrt(4 * sigma * sigma + 1), low = Math.max(0, Math.floor((size - 1) / 2)), vr = r => ((2 * r + 1) ** 2 - 1) / 12;
+  const highs = Math.max(0, Math.min(3, Math.round((sigma * sigma - 3 * vr(low)) / (vr(low + 1) - vr(low)))));
+  const tmp = new Uint8ClampedArray(d.length);
+  const pass = (from, to, lines, length, lineStep, step, r) => {
+    const n = 2 * r + 1;
+    for (let y = 0; y < lines; y++) {
+      const base = y * lineStep, at = x => base + (x < 0 ? 0 : x >= length ? length - 1 : x) * step;
+      for (let c = 0; c < 3; c++) {
+        let sum = 0;
+        for (let x = -r; x <= r; x++) sum += from[at(x) + c];
+        for (let x = 0; x < length; x++) { to[base + x * step + c] = sum / n; sum += from[at(x + r + 1) + c] - from[at(x - r) + c]; }
+      }
+    }
+  };
+  for (let i = 0; i < 3; i++) {
+    const r = low + (i < highs ? 1 : 0);
+    pass(d, tmp, h, w, w * 4, 4, r);
+    pass(tmp, d, w, h, 4, w * 4, r);
+  }
+}
+/** app/export/encoder-config.js が 1920×1080・30fps・8 Mbps で試すものと同じ順。 */
+const encoderConfigs = () => ['prefer-hardware', 'no-preference'].flatMap(hardwareAcceleration => ['6400', '4d00', '42e0'].map(p => ({
+  codec: 'avc1.' + p + '28', width: P.width, height: P.height, bitrate: P.bitrate, framerate: P.fps, hardwareAcceleration, latencyMode: 'quality', bitrateMode: 'variable', avc: { format: 'avc' }
+})));
+/** 文字列から、場所・ファイル名らしいものを消す。 */
+const scrub = s => String(s).replace(/(blob|file|https?):[^\s"']*/g, '[url]').replace(/[A-Za-z]:\\[^\s"']*/g, '[path]').replace(/[^\s\\/"':]+\.(mp4|mov|m4v|webm|mkv)\b/gi, '[file]').slice(0, 300);
+const errorText = e => scrub(e ? (e.name || 'Error') + ': ' + (e.message || e) : 'Error');
+
+G.__gpCore = { FORMAT, P, EFFECTS, SQUARES, detectOs, canRun, stats, colorDiff, keyAlpha, keyPixels, colorPixels, blurPixels, encoderConfigs, scrub, errorText, round };
+})(globalThis);
+</script>
+
+<script>
+'use strict';
+(function () {
+const C = globalThis.__gpCore, P = C.P, W = P.width, H = P.height;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const now = () => performance.now();
+const pause = () => new Promise(r => { setTimeout(r, 0); });
+const os = C.detectOs({ userAgent: navigator.userAgent, platform: navigator.platform, uaDataPlatform: navigator.userAgentData && navigator.userAgentData.platform, maxTouchPoints: navigator.maxTouchPoints });
+
+/** 全体を止める理由（画面の失効・中止・画面が隠れた）。失効は、ページを読み直すまで残る。 */
+let halted = null, lost = false, running = false, report = null, file = null;
+class Halt extends Error { constructor(code) { super(code); this.name = 'Halt'; this.code = code; } }
+const check = () => { if (halted) throw new Halt(halted); };
+function alertText(t) { $('alert').hidden = !t; $('alert').textContent = t; }
+function contextLost(which) {
+  lost = true; halted = halted || 'context-lost';
+  alertText('画面の失効（context lost・' + which + '）が起きたので止めました。自動でやり直しません。続けて試さず、ページを閉じて、起きたことを伝えてください。');
+  refresh();
+}
+function canvasOf(w, h, watch = true) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  if (watch) c.addEventListener('contextlost', () => contextLost('2D'));
+  return c;
+}
+const ctx2d = (c, opt) => c.getContext('2d', { alpha: false, ...opt });
+/** 応答が無いまま待ち続けない。 */
+function within(p, ms, what) {
+  let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('時間切れ: ' + what)), ms); })]).finally(() => clearTimeout(t));
+}
+
+// ---------- 絵 ----------
+/** ページが描く模様（緑の地・動く形・細かいしま）。 */
+function pattern(i) {
+  const c = canvasOf(W, H), g = ctx2d(c);
+  g.fillStyle = '#404854'; g.fillRect(0, 0, W, H);
+  g.fillStyle = 'rgb(' + P.keyColor.join() + ')'; g.fillRect(0, 0, W * 0.6, H);
+  const grad = g.createLinearGradient(W * 0.6, 0, W, H); grad.addColorStop(0, '#e0533a'); grad.addColorStop(1, '#2b59d9');
+  g.fillStyle = grad; g.fillRect(W * 0.62, H * 0.05, W * 0.36, H * 0.5);
+  g.fillStyle = '#eee'; for (let x = 0; x < W * 0.36; x += 24) g.fillRect(W * 0.62 + x, H * 0.6, 12, H * 0.35);
+  g.fillStyle = '#e0ac8c'; g.beginPath(); g.arc(W * 0.15 + i * 90, H * 0.5, 220, 0, Math.PI * 2); g.fill();
+  return c;
+}
+/** 色の確かめの絵（決まった色の四角）。 */
+function squaresPicture() {
+  const c = canvasOf(W, H), g = ctx2d(c);
+  g.fillStyle = '#606060'; g.fillRect(0, 0, W, H);
+  for (const q of C.SQUARES) { g.fillStyle = 'rgb(' + q.rgb.join() + ')'; g.fillRect(q.x, q.y, q.size, q.size); }
+  return c;
+}
+const frameFrom = (c, i) => new VideoFrame(c, { timestamp: Math.round(i * 1e6 / P.fps) });
+/** canvas・VideoFrame の四角の中央を読む。 */
+function readSquares(src) {
+  const c = canvasOf(W, H), g = ctx2d(c, { willReadFrequently: true });
+  g.drawImage(src, 0, 0, W, H);
+  return C.SQUARES.map(q => Array.from(g.getImageData(q.x + q.size / 2, q.y + q.size / 2, 1, 1).data));
+}
+/** 小さくした絵（GPU と 2D が同じ絵かを比べる）。 */
+function thumb(src) {
+  const c = canvasOf(160, 90), g = ctx2d(c, { willReadFrequently: true });
+  g.drawImage(src, 0, 0, 160, 90);
+  return g.getImageData(0, 0, 160, 90).data;
+}
+function meanDiff(a, b) {
+  let s = 0; for (let i = 0; i < a.length; i += 4) s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+  return C.round(s / (a.length / 4 * 3));
+}
+function show(src) { ctx2d($('view')).drawImage(src, 0, 0, 480, 270); }
+
+// ---------- GPU（WebGL2） ----------
+const VS = `#version 300 es
+uniform bool uFlip; out vec2 v;
+void main(){ vec2 p = vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2)); v = uFlip ? vec2(p.x, 1.0-p.y) : p; gl_Position = vec4(p*2.0-1.0, 0.0, 1.0); }`;
+const HEAD = '#version 300 es\nprecision highp float; in vec2 v; out vec4 o;\n';
+const f = x => Number(x).toFixed(6);
+const vec3 = a => 'vec3(' + a.map(x => f(x / 255)).join() + ')';
+const KEY_CC = (() => { const [r, g, b] = P.keyColor.map(v => v / 255), y = 0.2126 * r + 0.7152 * g + 0.0722 * b; return [(b - y) / 1.8556, (r - y) / 1.5748]; })();
+/** 緑を抜く（元の色で見分ける） → 色の調整 → 重ね。色の式は CSS の filter と同じ順。 */
+const COMPOSE = HEAD + `
+uniform sampler2D t0, t1, t2; uniform bool uColor, uKey, uLayers;
+vec3 layer(sampler2D t, vec3 d, float s, vec2 at, float alpha, bool screen){
+  vec2 uv = (v - 0.5 - at) / s + 0.5;
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return d;
+  vec3 c = texture(t, uv).rgb;
+  return mix(d, screen ? c + d - c*d : c*d, alpha);
+}
+void main(){
+  vec3 c = texture(t0, v).rgb;
+  if (uKey) {
+    float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float a = smoothstep(${f(P.keyNear)}, ${f(P.keyNear + P.keySoft)}, distance(vec2((c.b-y)/1.8556, (c.r-y)/1.5748), vec2(${f(KEY_CC[0])}, ${f(KEY_CC[1])})));
+    c = mix(${vec3(P.keyBack)}, c, a);
+  }
+  if (uColor) {
+    c = clamp(c * ${f(P.brightness)}, 0.0, 1.0);
+    c = clamp((c - 0.5) * ${f(P.contrast)} + 0.5, 0.0, 1.0);
+    float s = ${f(P.saturate)};
+    c = clamp(mat3(0.213+0.787*s, 0.213-0.213*s, 0.213-0.213*s,  0.715-0.715*s, 0.715+0.285*s, 0.715-0.715*s,  0.072-0.072*s, 0.072-0.072*s, 0.072+0.928*s) * c, 0.0, 1.0);
+  }
+  if (uLayers) {
+${P.layers.map((l, i) => `    c = layer(t${i + 1}, c, ${f(l.scale)}, vec2(${f(l.x)}, ${f(l.y)}), ${f(l.alpha)}, ${l.mode === 'screen'});`).join('\n')}
+  }
+  o = vec4(c, 1.0);
+}`;
+const MOSAIC = HEAD + `
+uniform sampler2D t0;
+void main(){ vec2 s = vec2(${f(W)}, ${f(H)}); o = texture(t0, (floor(v*s/${f(P.mosaic)})*${f(P.mosaic)} + ${f(P.mosaic / 2)}) / s); }`;
+/** ぼかし（ガウス。縦と横の 2 回）。隣り合う 2 画素を 1 回の読み出しにまとめる。 */
+function blurShader() {
+  const R = Math.ceil(3 * P.blurSigma), w = Array.from({ length: R + 1 }, (_, i) => Math.exp(-i * i / (2 * P.blurSigma ** 2)));
+  const sum = w[0] + 2 * w.slice(1).reduce((a, b) => a + b, 0), pairs = [];
+  for (let i = 1; i <= R; i += 2) { const b = w[i + 1] || 0; pairs.push([(i * w[i] + (i + 1) * b) / (w[i] + b), (w[i] + b) / sum]); }
+  return HEAD + `uniform sampler2D t0; uniform vec2 uStep;
+void main(){ vec3 c = texture(t0, v).rgb * ${f(w[0] / sum)};
+${pairs.map(([at, k]) => `c += (texture(t0, v + uStep*${f(at)}).rgb + texture(t0, v - uStep*${f(at)}).rgb) * ${f(k)};`).join('\n')}
+o = vec4(c, 1.0); }`;
+}
+function createGpu() {
+  const canvas = canvasOf(W, H, false);
+  let disposed = false; // 片付けで自分から失効させたものは、失効として知らせない
+  canvas.addEventListener('webglcontextlost', () => { if (!disposed) contextLost('WebGL2'); });
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false });
+  if (!gl) return null;
+  const alive = () => { if (gl.isContextLost()) { contextLost('WebGL2'); check(); } };
+  function program(fs) {
+    const p = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
+      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('shader: ' + gl.getShaderInfoLog(s));
+      gl.attachShader(p, s);
+    }
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(p));
+    gl.useProgram(p);
+    for (let i = 0; i < 3; i++) gl.uniform1i(gl.getUniformLocation(p, 't' + i), i);
+    const u = n => gl.getUniformLocation(p, n);
+    return { p, uFlip: u('uFlip'), uColor: u('uColor'), uKey: u('uKey'), uLayers: u('uLayers'), uStep: u('uStep') };
+  }
+  function texture() {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    return t;
+  }
+  const compose = program(COMPOSE), mosaic = program(MOSAIC), blur = program(blurShader());
+  const inputs = [texture(), texture(), texture()];
+  const targets = [0, 1].map(() => {
+    const t = texture(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('framebuffer が使えない');
+    return { t, fb };
+  });
+  const bind = (unit, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
+  const px = new Uint8Array(4);
+  return {
+    canvas,
+    info() {
+      const d = gl.getExtension('WEBGL_debug_renderer_info');
+      return { renderer: String(gl.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : gl.RENDERER)), maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE) };
+    },
+    /** 絵を取り込んで、効果をかけて canvas へ描く。 @param {any} e 効果 @param {any[]} src 1 枚か 3 枚 */
+    draw(e, src) {
+      alive();
+      gl.viewport(0, 0, W, H);
+      for (let i = 0; i < (e.layers ? 3 : 1); i++) { bind(i, inputs[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src[i]); }
+      const passes = [{ prog: compose, set: p => { gl.uniform1i(p.uColor, !!e.color); gl.uniform1i(p.uKey, !!e.key); gl.uniform1i(p.uLayers, !!e.layers); } }];
+      if (e.mosaic) passes.push({ prog: mosaic, set: () => {} });
+      if (e.blur) passes.push({ prog: blur, set: p => gl.uniform2f(p.uStep, 1 / W, 0) }, { prog: blur, set: p => gl.uniform2f(p.uStep, 0, 1 / H) });
+      passes.forEach((pass, n) => {
+        const last = n === passes.length - 1;
+        if (n) bind(0, targets[(n - 1) % 2].t);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, last ? null : targets[n % 2].fb);
+        gl.useProgram(pass.prog.p); gl.uniform1i(pass.prog.uFlip, last); pass.set(pass.prog);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      });
+    },
+    /** GPU の仕事が終わるまで待つ（1 画素を読む）。 */
+    sync() { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); alive(); const err = gl.getError(); if (err) throw new Error('WebGL のエラー 0x' + err.toString(16)); },
+    dispose() { disposed = true; const x = gl.getExtension('WEBGL_lose_context'); canvas.width = canvas.height = 1; if (x && !gl.isContextLost()) x.loseContext(); }
+  };
+}
+
+// ---------- Canvas 2D ----------
+function filterWorks() {
+  const c = canvasOf(8, 8), g = ctx2d(c, { willReadFrequently: true });
+  if (!('filter' in g)) return false;
+  g.fillStyle = '#404040'; g.filter = 'brightness(2)'; g.fillRect(0, 0, 8, 8);
+  return g.getImageData(4, 4, 1, 1).data[0] > 100;
+}
+const CSS_COLOR = `brightness(${P.brightness}) contrast(${P.contrast}) saturate(${P.saturate})`;
+/** 効果 1 つ分の描き手。filter が無ければ、色の調整とぼかしは画素を 1 つずつ計算する（method に残す）。 */
+function create2d(e, filterOk) {
+  const jsColor = !!e.color && !filterOk, jsBlur = !!e.blur && !filterOk;
+  const main = canvasOf(W, H), g = ctx2d(main, { willReadFrequently: jsBlur });
+  const work = e.key || jsColor ? canvasOf(W, H) : null, wg = work && ctx2d(work, { willReadFrequently: true });
+  const small = e.mosaic ? canvasOf(Math.ceil(W / P.mosaic), Math.ceil(H / P.mosaic)) : null;
+  const soft = e.blur && filterOk ? canvasOf(W, H) : null, sg = soft && ctx2d(soft);
+  // 同期用: 描き先そのものは読まない（読み返しを重ねると、ブラウザーが描き先を CPU へ移すことがあるため）
+  const tiny = ctx2d(canvasOf(1, 1), { willReadFrequently: true });
+  let out = main;
+  return {
+    method: (e.color || e.blur) && !filterOk ? '画素を 1 つずつ（filter が無い）' : e.key ? '抜くのは画素を 1 つずつ' : '描く命令だけ',
+    get canvas() { return out; },
+    draw(src) {
+      if (work) {
+        wg.drawImage(src[0], 0, 0, W, H);
+        const d = wg.getImageData(0, 0, W, H);
+        if (e.key) C.keyPixels(d.data); // 抜くのは、色を変える前（GPU と同じ順）
+        if (jsColor) C.colorPixels(d.data);
+        wg.putImageData(d, 0, 0);
+        if (e.color && filterOk) g.filter = CSS_COLOR;
+        g.drawImage(work, 0, 0); if (filterOk) g.filter = 'none';
+      } else {
+        if (e.color) g.filter = CSS_COLOR;
+        g.drawImage(src[0], 0, 0, W, H); if (filterOk) g.filter = 'none';
+      }
+      if (e.layers) {
+        P.layers.forEach((l, i) => {
+          g.globalAlpha = l.alpha; g.globalCompositeOperation = l.mode;
+          g.drawImage(src[i + 1], W * (0.5 + l.x - l.scale / 2), H * (0.5 + l.y - l.scale / 2), W * l.scale, H * l.scale);
+        });
+        g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+      }
+      if (e.mosaic) {
+        const s = ctx2d(small); s.imageSmoothingEnabled = false; g.imageSmoothingEnabled = false;
+        const sw = small.width * P.mosaic, sh = small.height * P.mosaic;
+        s.drawImage(main, 0, 0, sw, sh, 0, 0, small.width, small.height);
+        g.drawImage(small, 0, 0, small.width, small.height, 0, 0, sw, sh);
+        g.imageSmoothingEnabled = true;
+      }
+      if (soft) { sg.filter = `blur(${P.blurSigma}px)`; sg.drawImage(main, 0, 0); sg.filter = 'none'; out = soft; }
+      if (jsBlur) { const d = g.getImageData(0, 0, W, H); C.blurPixels(d.data, W, H, P.blurSigma); g.putImageData(d, 0, 0); }
+    },
+    sync() { tiny.drawImage(out, 0, 0, 1, 1, 0, 0, 1, 1); tiny.getImageData(0, 0, 1, 1); check(); }
+  };
+}
+
+// ---------- 測る ----------
+/** 最大 90 コマ。時間の上限を超えたら、そこまでで終える。順番をゆずる時間は数えない。 */
+async function measure(step) {
+  const times = [], started = now(); let capped = false;
+  for (let k = 0; k < P.frames; k++) {
+    check();
+    const t = now(); step(k); times.push(now() - t);
+    if (k % 3 === 2) await pause();
+    if (now() - started > P.itemLimitMs && k + 1 < P.frames) { capped = true; break; }
+  }
+  check();
+  return { ...C.stats(times, P.warmup), capped };
+}
+const layersOf = (frames, k) => [0, 3, 5].map(d => frames[(k + d) % frames.length]);
+async function measureEffect(e, gpu, frames, filterOk) {
+  const row = { id: e.id, label: e.label, gpu: null, canvas2d: null, pictureDiff: null };
+  let gpuThumb = null;
+  if (!gpu) row.gpu = { reason: 'WebGL2 が使えない' };
+  else {
+    try {
+      row.gpu = await measure(k => { gpu.draw(e, layersOf(frames, k)); gpu.sync(); });
+      gpu.draw(e, layersOf(frames, 0)); gpuThumb = thumb(gpu.canvas); gpu.draw(e, layersOf(frames, 0)); show(gpu.canvas);
+    } catch (x) { if (x instanceof Halt) throw x; row.gpu = { reason: C.errorText(x) }; }
+  }
+  await pause(); check();
+  try {
+    const two = create2d(e, filterOk);
+    row.canvas2d = { method: two.method, ...await measure(k => { two.draw(layersOf(frames, k)); two.sync(); }) };
+    if (gpuThumb) { two.draw(layersOf(frames, 0)); row.pictureDiff = meanDiff(gpuThumb, thumb(two.canvas)); }
+  } catch (x) { if (x instanceof Halt) throw x; row.canvas2d = { reason: C.errorText(x) }; }
+  return row;
+}
+
+// ---------- H.264 の符号化 ----------
+async function pickConfig() {
+  for (const c of C.encoderConfigs()) { try { if ((await within(VideoEncoder.isConfigSupported(c), P.waitMs, 'isConfigSupported')).supported === true) return c; } catch (_) { /* 次を試す */ } }
+  return null;
+}
+const colorSpaceOf = s => (s ? { primaries: s.primaries ?? null, transfer: s.transfer ?? null, matrix: s.matrix ?? null, fullRange: s.fullRange ?? null } : null);
+/** canvas に draw(k) で描いては VideoFrame にして、90 コマ符号化する。 */
+async function encode(config, canvas, draw) {
+  const chunks = []; let failure = null, decoderConfig = null, made = null;
+  const enc = new VideoEncoder({
+    output: (chunk, meta) => { chunks.push(chunk); if (meta && meta.decoderConfig) decoderConfig = meta.decoderConfig; },
+    error: e => { failure = e; }
+  });
+  try {
+    enc.configure(config);
+    const started = now();
+    for (let k = 0; k < P.frames; k++) {
+      check(); if (failure) throw failure;
+      draw(k);
+      const frame = new VideoFrame(canvas, { timestamp: Math.round(k * 1e6 / P.fps), duration: Math.round(1e6 / P.fps) });
+      if (k === 0) made = colorSpaceOf(frame.colorSpace);
+      try { enc.encode(frame, { keyFrame: k % P.keyEvery === 0 }); } finally { frame.close(); }
+      const waiting = now();
+      while (enc.encodeQueueSize >= P.maxQueue && !failure) { check(); if (now() - waiting > P.waitMs) throw new Error('時間切れ: encode'); await pause(); }
+      if (k % 3 === 2) await pause();
+    }
+    await within(enc.flush(), P.waitMs, 'encoder.flush');
+    if (failure) throw failure;
+    const totalMs = now() - started;
+    return { chunks, decoderConfig, info: { frames: P.frames, chunks: chunks.length, bytes: chunks.reduce((a, c) => a + c.byteLength, 0), totalMs: C.round(totalMs), framesPerSec: C.round(P.frames * 1000 / totalMs), frameColorSpace: made, streamColorSpace: colorSpaceOf(decoderConfig && decoderConfig.colorSpace) } };
+  } finally { if (enc.state !== 'closed') enc.close(); }
+}
+/** 符号化したものを解読して、途中のコマの四角を読む。 */
+async function decodeSquares(made) {
+  if (!made.decoderConfig) throw new Error('解読の設定が出なかった');
+  const want = P.frames >> 1; let n = 0, squares = null, space = null, failure = null;
+  const dec = new VideoDecoder({
+    output: frame => { try { if (n === want) { space = colorSpaceOf(frame.colorSpace); squares = readSquares(frame); } n++; } catch (e) { failure = e; } finally { frame.close(); } },
+    error: e => { failure = e; }
+  });
+  try {
+    dec.configure(made.decoderConfig);
+    for (const c of made.chunks) dec.decode(c);
+    await within(dec.flush(), P.waitMs, 'decoder.flush');
+    if (failure) throw failure;
+    if (!squares) throw new Error('コマが足りない（' + n + '）');
+    return { frames: n, colorSpace: space, ...C.colorDiff(squares) };
+  } finally { if (dec.state !== 'closed') dec.close(); }
+}
+/** 色: GPU の描いたもの → VideoFrame → 符号化して解読、の各段階の差。今の製品と同じ 2D の canvas も並べる。 */
+async function colorCheck(gpu, config, which) {
+  const picture = squaresPicture(), source = frameFrom(picture, 0);
+  try {
+    let canvas, draw;
+    if (which === 'gpu') { canvas = gpu.canvas; draw = () => gpu.draw(C.EFFECTS[0], [source]); }
+    else { canvas = canvasOf(W, H); const g = ctx2d(canvas); draw = () => g.drawImage(source, 0, 0); }
+    const r = {};
+    draw(); r.drawn = C.colorDiff(readSquares(canvas));
+    draw(); const f0 = frameFrom(canvas, 0);
+    try { r.videoFrame = C.colorDiff(readSquares(f0)); } finally { f0.close(); }
+    const made = await encode(config, canvas, draw);
+    r.encode = made.info;
+    r.decoded = await decodeSquares(made);
+    return r;
+  } finally { source.close(); }
+}
+
+// ---------- 自分の動画 ----------
+const video = $('video');
+function once(target, name, ms) {
+  return within(new Promise((ok, no) => {
+    const done = () => { off(); ok(); }, bad = () => { off(); no(new Error('この動画は開けない')); };
+    const off = () => { target.removeEventListener(name, done); target.removeEventListener('error', bad); };
+    target.addEventListener(name, done); target.addEventListener('error', bad);
+  }), ms, name);
+}
+/** 動画から数コマを取り、1920×1080 に収めて持つ。 */
+async function videoFrames(out) {
+  video.src = URL.createObjectURL(file); video.loop = true; video.muted = true;
+  const loaded = once(video, 'loadeddata', P.waitMs); video.load(); await loaded;
+  if (!video.videoWidth || !Number.isFinite(video.duration)) throw new Error('映像の大きさか長さが取れない');
+  const k = Math.min(W / video.videoWidth, H / video.videoHeight), w = video.videoWidth * k, h = video.videoHeight * k;
+  for (let i = 0; i < P.sources; i++) {
+    check();
+    const seeked = once(video, 'seeked', P.waitMs); video.currentTime = video.duration * (i + 0.5) / P.sources; await seeked;
+    const c = canvasOf(W, H), g = ctx2d(c); g.drawImage(video, (W - w) / 2, (H - h) / 2, w, h);
+    out.push(frameFrom(c, i));
+  }
+  return { width: video.videoWidth, height: video.videoHeight, durationSec: C.round(video.duration) };
+}
+/** 参考: 再生中の動画のコマを、そのまま GPU へ取り込んで描く時間（解読されたコマの取り込み）。 */
+async function liveUpload(gpu) {
+  if (!gpu) return { reason: 'WebGL2 が使えない' };
+  if (typeof video.requestVideoFrameCallback !== 'function') return { reason: 'requestVideoFrameCallback が無い' };
+  const times = [], started = now();
+  try {
+    await within(video.play(), P.waitMs, 'play');
+    while (times.length < P.frames && now() - started < P.liveLimitMs) {
+      check();
+      const got = await Promise.race([new Promise(r => video.requestVideoFrameCallback(() => r(true))), new Promise(r => setTimeout(r, 1000, false))]);
+      if (!got) continue;
+      const t = now(); gpu.draw(C.EFFECTS[0], [video]); gpu.sync(); times.push(now() - t);
+    }
+  } finally { video.pause(); }
+  return C.stats(times, P.warmup) || { reason: 'コマが届かなかった' };
+}
+function releaseVideo() { if (video.src) { URL.revokeObjectURL(video.src); video.removeAttribute('src'); video.load(); } }
+
+// ---------- 全体 ----------
+async function runAll() {
+  if (running || lost || !allowed()) return;
+  running = true; halted = null; alertText(''); $('out').innerHTML = '';
+  report = {
+    format: C.FORMAT, createdAt: new Date().toISOString(), device: selected(), os, outcome: 'running', stopReason: null,
+    env: { userAgent: navigator.userAgent, hardwareConcurrency: navigator.hardwareConcurrency ?? null, gpu: null, canvas2dFilter: null },
+    settings: P, source: { kind: file ? 'video' : 'pattern' }, effects: [], color: { gpu: null, canvas2d: null }, encodeAll: null, liveUpload: null,
+    notes: [
+      '1 コマの時間 = 絵の取り込み + 描画 + 終わるのを待つ読み出し（1 画素）。読み出しの分だけ、実際の書き出しより大きくなりうる。解読の時間は含まない。',
+      '取り込む絵は、先に作った RGBA の VideoFrame。解読したばかりのコマの取り込みは liveUpload（動画を選んだときだけ）。',
+      '3 枚重ねは、同じ元の絵の別のコマを 3 回取り込んでいる（解読器 3 個は動かしていない）。',
+      '端末のブラウザーは時間の目盛りが粗いことがある（meanMs は多数のコマの平均）。',
+      '合格・不合格は記録しない。ファイル名・場所・動画の中身は入っていない。'
+    ]
+  };
+  refresh();
+  const frames = []; let gpu = null;
+  const status = t => { $('status').textContent = t; };
+  try {
+    if (typeof VideoFrame !== 'function') throw new Error('この端末には VideoFrame（WebCodecs）が無い。https か localhost で開いているかも確かめる');
+    status('準備しています…');
+    try { gpu = createGpu(); if (gpu) report.env.gpu = gpu.info(); } catch (x) { report.env.gpu = { reason: C.errorText(x) }; gpu = null; }
+    check();
+    const filterOk = report.env.canvas2dFilter = filterWorks();
+    if (file) {
+      try { Object.assign(report.source, await videoFrames(frames)); }
+      catch (x) { if (x instanceof Halt) throw x; report.source = { kind: 'pattern', videoFailed: C.errorText(x) }; while (frames.length) frames.pop().close(); }
+    }
+    if (!frames.length) for (let i = 0; i < P.sources; i++) frames.push(frameFrom(pattern(i), i));
+    for (const e of C.EFFECTS) {
+      status('測っています: ' + e.label);
+      report.effects.push(await measureEffect(e, gpu, frames, filterOk)); render();
+    }
+    status('H.264 の符号化と色を確かめています…');
+    const config = typeof VideoEncoder === 'function' && typeof VideoDecoder === 'function' ? await pickConfig() : null;
+    const noEncoder = { reason: 'この端末には、この設定の H.264 のエンコーダーが無い' };
+    for (const which of ['gpu', 'canvas2d']) {
+      check();
+      if (!config) report.color[which] = noEncoder;
+      else if (which === 'gpu' && !gpu) report.color[which] = { reason: 'WebGL2 が使えない' };
+      else try { report.color[which] = await colorCheck(gpu, config, which); } catch (x) { if (x instanceof Halt) throw x; report.color[which] = { reason: C.errorText(x) }; }
+      render();
+    }
+    status('全部かけた絵を符号化しています…');
+    if (!config || !gpu) report.encodeAll = config ? { reason: 'WebGL2 が使えない' } : noEncoder;
+    else try { const all = C.EFFECTS[C.EFFECTS.length - 1]; report.encodeAll = { codec: config.codec, hardwareAcceleration: config.hardwareAcceleration, ...(await encode(config, gpu.canvas, k => gpu.draw(all, layersOf(frames, k)))).info }; }
+    catch (x) { if (x instanceof Halt) throw x; report.encodeAll = { reason: C.errorText(x) }; }
+    if (file && report.source.kind === 'video') {
+      status('再生中の動画の取り込みを測っています…');
+      try { report.liveUpload = await liveUpload(gpu); } catch (x) { if (x instanceof Halt) throw x; report.liveUpload = { reason: C.errorText(x) }; }
+    }
+    check();
+    report.outcome = 'finished'; status('終わりました。');
+  } catch (x) {
+    report.outcome = 'stopped'; report.stopReason = halted || C.errorText(x);
+    status('止まりました（' + report.stopReason + '）。自動ではやり直しません。');
+  } finally {
+    for (const fr of frames) fr.close();
+    releaseVideo();
+    if (gpu) gpu.dispose();
+    running = false; render(); refresh();
+  }
+}
+
+// ---------- 表示 ----------
+const cell = r => (!r ? '—' : r.reason ? '無理: ' + esc(r.reason) : esc(r.meanMs + ' ms（p95 ' + r.p95Ms + '・' + r.frames + ' コマ' + (r.capped ? '・時間の上限で打ち切り' : '') + '）') + (r.method ? '<br><small>' + esc(r.method) + '</small>' : ''));
+const diffCell = r => (!r ? '—' : r.reason ? esc(r.reason) : ['drawn', 'videoFrame', 'decoded'].map(k => r[k] ? r[k].maxDiff : '—').join(' → '));
+function render() {
+  if (!report) return;
+  let h = '<table><tr><th>項目</th><th>GPU（1 コマの平均）</th><th>Canvas 2D</th><th>2 つの絵の差</th></tr>';
+  for (const r of report.effects) h += '<tr><td>' + esc(r.label) + '</td><td>' + cell(r.gpu) + '</td><td>' + cell(r.canvas2d) + '</td><td>' + (r.pictureDiff ?? '—') + '</td></tr>';
+  h += '</table><table><tr><th>色の差の最大（描いた絵 → VideoFrame → H.264 を解読）</th><th></th></tr>';
+  h += '<tr><td>GPU</td><td>' + diffCell(report.color.gpu) + '</td></tr><tr><td>Canvas 2D（今の製品と同じ渡し方）</td><td>' + diffCell(report.color.canvas2d) + '</td></tr>';
+  const a = report.encodeAll;
+  h += '<tr><td>全部（g）を描いて H.264 で符号化</td><td>' + (!a ? '—' : a.reason ? '無理: ' + esc(a.reason) : esc(a.chunks + ' コマ・' + a.framesPerSec + ' コマ/秒')) + '</td></tr>';
+  if (report.liveUpload) h += '<tr><td>参考: 再生中の動画を取り込んで描く</td><td>' + cell(report.liveUpload) + '</td></tr>';
+  $('out').innerHTML = h + '</table>';
+  $('json').textContent = JSON.stringify(report, null, 1);
+}
+const selected = () => { const r = document.querySelector('input[name=dev]:checked'); return r ? r.value : null; };
+const allowed = () => C.canRun(os, selected(), $('winAck').checked);
+function refresh() {
+  $('winBox').hidden = os !== 'windows';
+  $('file').disabled = running || os === 'windows'; $('fileLabel').classList.toggle('off', $('file').disabled);
+  $('noFile').disabled = running || !file;
+  $('run').disabled = running || lost || !allowed();
+  $('stop').disabled = !running;
+  $('save').disabled = running || !report;
+  if (!running && !report && !lost) $('status').textContent = allowed() ? '準備できました。' : os === 'windows' ? 'Windows では、既定では実行できません。' : '先に端末を選んでください。';
+}
+$('run').addEventListener('click', runAll);
+$('stop').addEventListener('click', () => { halted = halted || 'cancelled'; });
+$('file').addEventListener('change', () => { file = os === 'windows' ? null : $('file').files[0] || null; $('fileInfo').textContent = file ? '動画を 1 本選びました' : '動画なし（ページが描く模様で測ります）'; refresh(); });
+$('noFile').addEventListener('click', () => { file = null; $('file').value = ''; $('fileInfo').textContent = '動画なし（ページが描く模様で測ります）'; refresh(); });
+for (const r of document.querySelectorAll('input[name=dev], #winAck')) r.addEventListener('change', refresh);
+document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'hidden') halted = halted || 'hidden'; });
+addEventListener('pagehide', () => { halted = halted || 'hidden'; });
+$('save').addEventListener('click', () => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 1)], { type: 'application/json' })), a = document.createElement('a');
+  a.href = url; a.download = 'gpu-probe-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+});
+refresh();
+})();
+</script>
+</body>
+</html>
