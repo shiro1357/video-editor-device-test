@@ -1,0 +1,80 @@
+/* 数値の目盛りダイヤルと、絵のカード（VS-97）。寸法は承認した見本（Edit.dc.html）のとおり。
+   見た目が 44px より小さい物は、箱（押す所）を 44px にして、外へはみ出させてある。 */
+.bx-row { position: relative; padding: 6px 0; }
+.bx-head { display: flex; align-items: center; height: 34px; font-size: 14px; }
+.bx-name { white-space: nowrap; }
+.bx-unit { margin-left: 4px; font-size: 11px; color: var(--fg2); }
+.bx-reset { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: -5px -4px; padding: 0; border: 0; background: none; color: var(--fg2); cursor: pointer; touch-action: manipulation; }
+.bx-reset[hidden] { display: none; }
+.bx-reset .cd-icon { width: 17px; height: 17px; }
+.bx-tools { display: flex; margin-left: auto; }
+
+.bx-body { position: relative; display: flex; align-items: center; gap: 8px; height: 40px; }
+.bx-dial { flex: 1; min-width: 0; height: 44px; position: relative; touch-action: pan-y; cursor: ew-resize; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.bx-dial > span { position: absolute; pointer-events: none; }
+.bx-ticks { left: 0; right: 0; top: 12px; bottom: 12px; background: linear-gradient(90deg, transparent 4px, #9aa0aa 4px 6px, transparent 6px) 50% 0 / 10px 100% repeat-x; -webkit-mask-image: linear-gradient(90deg, transparent, #000 35%, #000 65%, transparent); mask-image: linear-gradient(90deg, transparent, #000 35%, #000 65%, transparent); }
+.bx-line { left: 50%; top: 7px; bottom: 7px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 3px var(--p2); }
+.ui2-drawer .bx-line { box-shadow: 0 0 0 3px var(--p1); }
+.bx-dial[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+
+.bx-num { position: relative; flex: none; width: 106px; height: 44px; }
+.bx-num::before { content: ""; position: absolute; inset: 6px 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--bg); }
+.bx-num > * { position: absolute; top: 0; height: 44px; margin: 0; padding: 0; border: 0; background: none; box-sizing: border-box; }
+.bx-row .bx-num > input[type="number"] { left: 28px; width: 50px; min-height: 44px; border: 0; background: none; color: var(--fg); font: inherit; font-size: 16px; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; text-align: center; -moz-appearance: textfield; appearance: textfield; }
+.bx-num > input::-webkit-inner-spin-button, .bx-num > input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.bx-step { width: 44px; color: var(--fg2); font: inherit; font-size: 9px; cursor: pointer; touch-action: manipulation; }
+.bx-minus { left: -16px; padding-left: 16px !important; }
+.bx-plus { left: 72px; padding: 0 10px 0 6px !important; }
+.bx-num :disabled, .bx-reset:disabled { opacity: 0.4; cursor: not-allowed; }
+.bx-row button:focus-visible, .bx-row input:focus-visible, .bx-dial:focus-visible, .cd-card:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
+
+/* 見えない入力（値の入れ物。指とキーでは触れない） */
+.bx-ghost { position: absolute; left: 0; top: 0; width: 44px; height: 44px; min-height: 44px; margin: 0; opacity: 0; pointer-events: none; }
+
+/* 名前の段の ◀ ◇ ▶（キーフレーム） */
+.bx-tools .kf-keys { display: flex; margin: -5px 0; }
+.kf-keys button { width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--fg2); font-size: 9px; cursor: pointer; touch-action: manipulation; }
+.kf-keys button:disabled { opacity: 0.35; cursor: not-allowed; }
+.kf-keys .kf-dia { font-size: 0; }
+.kf-dia::before { content: ""; display: block; width: 13px; height: 13px; margin: auto; box-sizing: border-box; transform: rotate(45deg); border: 1.8px solid var(--fg2); border-radius: 2px; }
+.kf-dia[aria-pressed="true"]::before { background: var(--kf); border-color: var(--kf); }
+
+/* ---- 絵のカード ---- */
+.cd-box { position: relative; }
+.cd-row { display: flex; gap: 8px; overflow-x: auto; margin: 2px -10px 6px 0; padding: 2px 10px 4px 2px; scrollbar-width: none; }
+.cd-row::-webkit-scrollbar { display: none; }
+.cd-card { -webkit-tap-highlight-color: transparent; flex: none; width: 72px; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.cd-card[hidden] { display: none; }
+.cd-card:disabled { opacity: 0.4; cursor: not-allowed; }
+.cd-pic { width: 72px; height: 56px; box-sizing: border-box; display: grid; place-items: center; border: 2px solid var(--edge); border-radius: 8px; background: var(--p3); overflow: hidden; }
+.cd-light { background: #e9e4d8; }
+.cd-card[aria-pressed="true"] .cd-pic { border-color: var(--ac); box-shadow: 0 0 0 1px var(--ac); }
+.cd-cap { max-width: 76px; font-size: 10.5px; line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
+.cd-card[aria-pressed="true"] .cd-cap { color: var(--ac); font-weight: 700; }
+.cd-icon { display: block; width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.cd-pair { position: relative; display: block; width: 46px; height: 32px; isolation: isolate; }
+.cd-pair i { position: absolute; left: 0; top: 0; width: 32px; height: 32px; border-radius: 50%; background: #3f9fc4; }
+.cd-pair i + i { left: 14px; background: #f08a5d; }
+.cd-text { font-size: 22px; font-weight: 700; color: #fff; line-height: 1; white-space: nowrap; }
+input.cd-pic { padding: 4px; cursor: pointer; }
+.cd-row.text-group, .td-colors.cd-row { display: flex; flex-wrap: nowrap; gap: 8px; max-width: none; }
+.ui2-fold .cd-row.text-group { flex-wrap: nowrap; }
+.cd-green { background: #1f7a3a; }
+.cd-blue { background: #1f4fa8; }
+.td-colors .tp-color { flex: none; align-self: center; }
+#fontCards p:empty { display: none; }
+
+/* 組の 2 つの欄を、数字の欄の左の鎖でつなぐ（比の固定・解除） */
+.lk-pair { position: relative; }
+.lk-pair .bx-body { gap: 40px; }
+.lk-pair .bx-body > .bx-num { width: 98px; }
+.lk-pair .bx-row .bx-num > input[type="number"] { width: 42px; }
+/* 欄 1 つは 上下の余白 6px + 名前の段 34px + 数字の段 40px = 86px。数字の段の中央は、組の上から 60px と 146px */
+.lk-bracket { position: absolute; right: 104px; top: 60px; height: 86px; width: 14px; border: 2px solid var(--fg2); border-right: 0; border-radius: 3px 0 0 3px; pointer-events: none; }
+.lk-off .lk-bracket { border-style: dashed; opacity: 0.45; }
+.ui2 .lk-btn, .lk-btn { position: absolute; right: 96px; top: 81px; width: 44px; height: 44px; min-width: 0; min-height: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--fg2); cursor: pointer; touch-action: manipulation; }
+.lk-btn[aria-pressed="true"] { color: var(--ac); }
+.lk-btn svg { background: var(--p1); border-radius: 4px; }
+.lk-btn:focus-visible { outline: 2px solid var(--ac); }
+.lk-pair .bx-plus { left: 64px; }
+.lk-btn .cd-icon { width: 24px; height: 24px; }
