@@ -1,0 +1,19 @@
+/* 長さの数字入力・キーフレームの道具（VS-95）。押す所は 44px 以上。大きさは「実験的な初期値」。 */
+.vs95 { display: grid; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--edge); }
+#lengthPanel { margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 10px; background: var(--p2); }
+#lengthPanel h3 { font-size: 15px; }
+.vs95[hidden], .vs95 [hidden] { display: none; }
+.vs95 h3 { margin: 0; font-size: 13px; }
+.vs95 p { margin: 0; }
+.vs95 input:is([type="number"], [type="text"]) { min-height: 44px; min-width: 0; padding: 4px 8px; font-size: 16px; border: 1px solid var(--edge); border-radius: 4px; background: var(--p1, var(--p2)); color: var(--fg); }
+.len-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; font-size: 12px; }
+.len-speed { display: flex; align-items: center; min-height: 44px; font-size: 12px; }
+/* 下の道具の列の入れ替え。9 列のまん中の「ヘッドへ移動」が、再生位置の真下になる */
+.ui2-tools[hidden] { display: none; }
+.kf-tools br { display: inline; }
+.ui2 .ui2-tools.kf-tools { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+.work.ui2.props-open:has(#below:not([data-view=""])) .ui2-tools.kf-tools { grid-template-columns: repeat(9, minmax(52px, 1fr)); }
+.ui2 .ui2-key[aria-pressed="true"] { background: var(--kf); color: #000; }
+.ui2 .ui2-key[aria-pressed="true"]::before { display: none; }
+.ui2-tl-top .ui2-key { justify-content: center; min-width: 124px; }
+.kf-point.picked::before { background: #fff; }
