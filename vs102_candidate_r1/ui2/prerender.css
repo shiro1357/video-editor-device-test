@@ -1,0 +1,51 @@
+/* 区間のレンダリング（VS-100）: 右の列の下のボタン・区間を指定する全画面・目盛りの下の緑の線。見た目は承認した見本に合わせる（値は実験的な初期値）。 */
+.ui2-side #rnBtn { flex: none; min-height: 66px; border: 0; border-top: 1px solid var(--line); border-radius: 0; font-size: 10px; letter-spacing: -0.04em; font-weight: 700; gap: 3px; }
+/* 下にボタンが増えた分、音量メーターを少し低くして、タイムラインの高さの中に収める */
+.ui2 .ui2-side .ui2-meter { flex-basis: calc(36dvh - 40px); }
+.ui2-side #rnBtn svg { width: 32px; height: 32px; flex: none; fill: none; }
+.ui2-side #rnBtn .rn-tri { fill: currentColor; }
+.ui2-side #rnBtn[aria-pressed="true"] { background: var(--p2); }
+.ui2-side #rnBtn[data-state="none"] { color: var(--fg2); }
+.ui2-side #rnBtn[data-state="rec"] { color: #f5a13a; }
+.ui2-side #rnBtn[data-state="need"] { color: #ff5a4d; }
+.ui2-side #rnBtn[data-state="done"] { color: #6fcb45; }
+.rn-screen { position: fixed; inset: 0; z-index: 200; box-sizing: border-box; padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); display: flex; flex-direction: column; gap: 8px; overflow-y: auto; background: var(--bg); color: var(--fg); }
+.rn-screen[hidden] { display: none; }
+.rn-top { display: flex; align-items: center; gap: 12px; flex: none; }
+.rn-top strong { font-size: 16px; }
+.rn-screen p { margin: 0; font-size: 12px; line-height: 1.5; }
+.rn-screen button { min-width: 44px; min-height: 44px; font: inherit; font-size: 13px; border: 1px solid var(--edge); border-radius: 6px; padding: 0 12px; background: var(--p2); color: var(--fg); cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.rn-screen button:disabled { opacity: .4; cursor: not-allowed; }
+.rn-screen .rn-run { background: var(--ac); color: var(--on); border-color: transparent; font-weight: 700; min-width: 220px; }
+.rn-view { flex: 1 1 0; min-height: 160px; background: #000; border-radius: 6px; overflow: hidden; position: relative; }
+.rn-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.rn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; font-size: 13px; }
+.rn-space { flex: 1; }
+.rn-now { min-width: 72px; text-align: center; font-variant-numeric: tabular-nums; }
+.rn-row { display: flex; align-items: center; gap: 6px; }
+.rn-val { width: 96px; height: 44px; box-sizing: border-box; text-align: center; border: 1px solid var(--edge); border-radius: 4px; background: var(--p2); color: var(--fg); font: inherit; font-size: 16px; font-variant-numeric: tabular-nums; }
+.rn-scroll { flex: none; overflow-x: auto; overflow-y: hidden; background: var(--p1); border-radius: 6px; }
+.rn-track { position: relative; height: 140px; }
+.rn-track > i, .rn-lane > i { position: absolute; top: 0; bottom: 0; }
+.rn-ruler { position: relative; height: 44px; touch-action: none; border-bottom: 1px solid var(--line); cursor: pointer; }
+.rn-ruler span { position: absolute; top: 14px; transform: translateX(-50%); font-size: 11px; color: var(--fg2); white-space: nowrap; }
+.rn-lane { position: relative; height: 40px; margin-top: 6px; }
+.rn-layers { height: 24px; }
+.rn-scene { box-sizing: border-box; border: 1px solid var(--edge); border-radius: 4px; background: var(--p3); overflow: hidden; font-style: normal; font-size: 12px; line-height: 38px; padding-left: 6px; }
+.rn-item { border-radius: 3px; background: #7a6fb0; opacity: .7; }
+.rn-heavy { background: #f5a13a; opacity: .55; }
+.rn-heavy.need { background: #ff5a4d; }
+.rn-track > .rn-selected { background: rgba(95, 201, 189, .2); pointer-events: none; }
+.rn-track > .rn-made { top: 40px; bottom: auto; height: 4px; background: #3ecf6a; pointer-events: none; }
+.rn-track > .rn-made[hidden] { display: none; }
+.rn-track > .rn-head-line { width: 2px; margin-left: -1px; background: var(--fg); pointer-events: none; }
+.rn-screen .rn-handle { position: absolute; bottom: 0; width: 44px; height: 96px; margin-left: -22px; padding: 0; border: 0; background: transparent; touch-action: none; cursor: ew-resize; }
+.rn-handle::before { content: ""; position: absolute; left: 20px; top: 0; bottom: 0; width: 4px; border-radius: 2px; background: var(--ac); }
+.rn-handle b { position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%); padding: 1px 4px; border-radius: 3px; background: var(--ac); color: var(--on); font-size: 11px; white-space: nowrap; }
+.rn-progress { width: 100%; flex: none; accent-color: var(--ac); }
+.rn-progress[hidden] { display: none; }
+.rn-status { flex: none; min-height: 18px; }
+/* 目盛り（タイムラインの枠の上から約 35px の線）の下に重ねる */
+.rn-line { position: absolute; left: 0; top: -53px; height: 4px; background: #3ecf6a; }
+.rn-line[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) { .rn-screen { animation: mo-fi 0.22s ease; } }

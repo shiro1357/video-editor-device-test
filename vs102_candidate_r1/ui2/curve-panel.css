@@ -1,0 +1,45 @@
+/* 右の「カーブ」の欄（VS-98）。並び・大きさ・色は、承認した見本に合わせる。見た目が 44px より小さいボタンは、押せる範囲だけを ::after で広げる。大きさは「実験的な初期値」。 */
+[data-icon="curve"]::before { -webkit-mask-image: url("./icons/curve.svg"); mask-image: url("./icons/curve.svg"); }
+.ui2-props[data-side="curve"] > :not(.ui2-head, .cp) { display: none; }
+.ui2-props > .cp { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 16px 16px; }
+.cp[hidden], .cp [hidden], #ui2CurveBtn[hidden] { display: none; }
+.cp-in { display: flex; flex-direction: column; gap: 10px; }
+.cp p { margin: 0; }
+.cp h2 { margin: 2px 0 4px; font-size: 18px; }
+.cp-small { font-size: 13px; color: var(--fg2); }
+#curveStatus:not(:empty) { margin-top: 10px; }
+.cp-none { font-size: 14px; line-height: 1.7; }
+.cp-row { display: flex; align-items: center; gap: 6px; }
+.cp-row strong { flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-row:is(.three, .loops, .half) .btn { flex: 1; padding: 0; }
+.cp-row.three #kfAll { flex: 1.4; }
+.ui2 .cp-chip { position: relative; min-height: 36px; min-width: 44px; padding: 0 14px; font-size: 13px; }
+.ui2 .cp-chip::after { content: ""; position: absolute; inset: -5px 0; }
+.ui2 .cp-chip[aria-pressed="true"] { background: var(--ac); color: var(--on); font-weight: 700; box-shadow: none; }
+.cp-graph { display: block; width: 276px; height: 214px; box-sizing: border-box; flex: none; border: 1px solid var(--edge); border-radius: 2px; background: var(--bg, #000); touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; }
+.cp-grid { fill: none; stroke: var(--p3, var(--edge)); stroke-width: 1.5; }
+.cp-grid.half { stroke-width: 1; stroke-dasharray: 3 5; }
+.cp-arms { fill: none; stroke: var(--ac); stroke-width: 1.6; stroke-dasharray: 4 4; }
+.cp-line { fill: none; stroke: var(--kf); stroke-width: 3; }
+.cp-now { fill: var(--fg); }
+.cp-graph .kf-dot { r: 9px; fill: #fff; stroke: var(--ac); stroke-width: 4; }
+.cp-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ui2 .cp-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 66px; min-width: 0; padding: 0; border: 2px solid transparent; border-radius: 3px; background: var(--p2); font-size: 11px; letter-spacing: -0.08em; box-shadow: none; }
+.ui2 .cp-card[aria-pressed="true"] { border-color: var(--ac); box-shadow: none; }
+.ui2 .cp-card.out { border-color: #e5484d; }
+.cp-card span { max-width: 100%; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-mini { flex: none; width: 46px; height: 32px; }
+.cp-mini path { fill: none; stroke: var(--kf); stroke-width: 3.5; }
+.cp-label { display: grid; gap: 6px; font-size: 13px; color: var(--fg2); }
+.cp input[type="text"] { min-height: 44px; min-width: 0; padding: 4px 10px; font-size: 16px; border: 1px solid var(--edge); border-radius: 3px; background: var(--p2); color: var(--fg); }
+
+/* タイムラインの、点と点の間（カーブの形を出すボタン）。点の押す所を上に重ねる */
+.kf-seg { position: absolute; left: 0; top: 0; height: 44px; padding: 0; border: 0; background: transparent; opacity: 0.5; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.kf-seg.on { opacity: 1; }
+.kf-seg svg { display: block; width: 100%; height: 44px; pointer-events: none; }
+.kf-seg path { fill: none; stroke: var(--kf); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.kf-point { z-index: 1; }
+/* プレビューの左下 */
+.ui2 .kf-unbend { position: absolute; left: 8px; bottom: 8px; z-index: 4; min-height: 30px; height: 30px; padding: 0 12px; font-size: 12px; }
+.ui2 .kf-unbend::after { content: ""; position: absolute; inset: -8px 0; }
+.kf-unbend[hidden] { display: none; }

@@ -1,0 +1,39 @@
+/* VS-77: 再生の帯の「静止画を保存」「全画面表示」、クリップ情報、このプロジェクトの素材、右の欄の拡大の固定と入口。大きさは「実験的な初期値」。 */
+[data-icon="snapshot"]::before { -webkit-mask-image: url("./icons/snapshot.svg"); mask-image: url("./icons/snapshot.svg"); }
+[data-icon="fullscreen"]::before { -webkit-mask-image: url("./icons/fullscreen.svg"); mask-image: url("./icons/fullscreen.svg"); }
+[data-icon="info"]::before { -webkit-mask-image: url("./icons/info.svg"); mask-image: url("./icons/info.svg"); }
+
+/* 時刻の右に並べる。幅が足りないときは、ボタンを時刻の下へ送る */
+.vs77-left { grid-column: 1; grid-row: 1; justify-self: start; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; min-width: 0; }
+.ui2 .ui2-transport .vs77-left [data-icon] { width: 44px; height: 44px; }
+
+/* 全画面。使えないブラウザーでは .vs77-full で画面いっぱいに広げる */
+.ui2-preview.vs77-full { position: fixed; inset: 0; z-index: 30; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.ui2-preview:fullscreen { background: var(--p1); }
+.ui2-preview:-webkit-full-screen { background: var(--p1); }
+.ui2 .ui2-transport #vs77Full[aria-pressed="true"] { border-color: var(--ac); }
+/* 全画面の間は、ほかの列を押せないように隠す（画面いっぱいの表示でも同じ） */
+.work.ui2.vs77-fulling :is(.ui2-rail, .ui2-side, .ui2-timeline, .ui2-props, .ui2-top, .ui2-drawer) { visibility: hidden; }
+
+.vs77-card { position: absolute; z-index: 6; right: 8px; top: 8px; width: min(300px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; overflow-y: auto; padding: 4px 10px 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--p1); }
+.vs77-card[hidden] { display: none; }
+.vs77-info { padding: 8px 16px; overflow-y: auto; }
+.vs77-info[hidden] { display: none; }
+.vs77-info dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; margin: 6px 0; }
+.vs77-info dt { color: var(--fg2); }
+.vs77-info dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.vs77-card .row { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.vs77-materials ul { list-style: none; margin: 0 0 10px; padding: 0; }
+.vs77-materials li { margin-bottom: 4px; }
+.ui2 .vs77-materials .btn { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 4px 10px; text-align: left; }
+.vs77-materials .btn small { color: var(--fg2); white-space: nowrap; }
+
+.bx-row[hidden] { display: none; }
+.vs77-lock { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.vs77-lock input { width: 22px; height: 22px; }
+.ui2-side #vs77InfoBtn { white-space: pre-line; font-size: 10px; line-height: 1.2; }
+
+/* 速さと無音カット（VS-82）。赤い帯は、削る前の下見。 */
+.sc-layer { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; pointer-events: none; overflow: hidden; z-index: 3; }
+.sc-range { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(230, 60, 60, .5); border-left: 1px solid #ff6b6b; border-right: 1px solid #ff6b6b; }
