@@ -1,0 +1,4 @@
+/* 速さの欄（VS-45）。欄の形は、文字・音の欄（page.css の .text-panel）と同じ。 */
+#speedBtn[aria-pressed="true"] { border-color: var(--ac); box-shadow: inset 0 0 0 2px var(--ac); }
+.speed-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.speed-buttons .btn { min-width: 72px; }
