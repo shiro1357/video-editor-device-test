@@ -1,0 +1,96 @@
+/* 承認した見本の配置と見た目（VS-74）。ui2.css のあとに読み、上書きする。
+   見本の寸法: 上の帯 52px、左の列 58px（VS-87 で 88px の 3 分の 2 にした）、右の欄 308px、右端 68px。タイムラインの高さ（画面の 49%）などは「実験的な初期値」。 */
+.ui2-rail, .ui2-side { grid-row: 2 / 4; }
+.ui2-props { grid-row: 2 / 4; }
+/* 左の欄も右の欄と同じく、上の帯の下からいちばん下まで開く（VS-87）。欄の幅の分だけ、映像とタイムラインが右へ寄る */
+.work.ui2, .work.ui2.no-edit { position: relative; grid-template-columns: 58px auto minmax(0, 1fr) 0px 68px; }
+.work.ui2.props-open { grid-template-columns: 58px auto minmax(0, 1fr) 308px 68px; }
+.ui2-center { display: contents; }
+.ui2 .below.ui2-drawer { grid-column: 2; grid-row: 2 / 4; min-height: 0; }
+.ui2-preview { grid-column: 3; grid-row: 2; }
+.ui2-alerts { grid-column: 2 / 4; grid-row: 2; }
+.ui2-props { grid-column: 4; }
+.ui2-side { grid-column: 5; }
+/* 欄が閉じているときは、欄の列の分の間を詰める */
+.work.ui2:has(#below[data-view=""]) :is(.ui2-preview:not(.vs77-full), .ui2-timeline) { margin-left: -3px; }
+/* メインの段は低くする（VS-87。84px の 3 分の 2。左の列の幅と同じくらい）。帯の中の置き場は editor/strip-visuals.js の SLIM_LAYOUT */
+.ui2 .tl-row .strip, .ui2 .tl-row .strip.with-visuals { height: 56px; }
+.ui2 .tl-row .strip-clip, .ui2 .tl-row .strip-gap, .ui2 .tl-row .strip-cross { top: 3px; bottom: 3px; }
+.ui2 .tl-row .with-visuals .strip-clip .strip-label { top: 4px; }
+.ui2 .tl-row .strip-handle::before { top: 5px; bottom: 5px; }
+/* 左の欄を開くと操作の帯が狭くなるので、長い名前は決めた所で折り返す */
+.work.ui2:has(#below:not([data-view=""])) .ui2-tools br { display: inline; }
+/* 左の列の小さい字。長い言葉は 2 行にする */
+.ui2 .ui2-rail .ui2-rail-btn { font-size: 10px; letter-spacing: -0.04em; white-space: normal; word-break: keep-all; text-align: center; line-height: 1.2; padding-inline: 0; }
+.ui2-timeline { grid-column: 3 / 4; grid-row: 3; display: flex; flex-direction: column; min-height: clamp(300px, 49dvh, 520px); max-height: calc(100dvh - 330px); }
+/* 帯は指で縦に送れない（touch-action: none）ので、段が増えたら欄を高くする（映像が縮む）。上限を超える分だけ、中で送る */
+.work.ui2.no-edit .ui2-timeline { min-height: 0; }
+
+/* ---- 上の帯 ---- */
+.ui2 .ui2-top [data-icon]:not(.ui2-export) { width: 44px; padding: 0; font-size: 0; background: transparent; border-color: transparent; }
+.ui2 .ui2-top [data-icon][aria-pressed="true"] { border-color: var(--ac); }
+.ui2-name { font-size: 16px; }
+.ui2-spec { flex: none; font-size: 12px; color: var(--fg2); white-space: nowrap; }
+.ui2 .ui2-top .ui2-drive { border-radius: 999px; background: transparent; padding: 2px 16px; }
+.ui2 .ui2-top #ui2Export { padding: 2px 22px; }
+
+/* ---- 左の列と右端: 絵と小さい字 ---- */
+.ui2-rail .ui2-rail-btn, .ui2-side .ui2-rail-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px; background: transparent; border-color: transparent; color: var(--fg2); }
+.ui2-rail .ui2-voicevox { background: transparent; color: var(--ac); font-weight: 700; }
+.ui2-rail .ui2-rail-btn[aria-pressed="true"] { color: var(--ac); border-color: var(--ac); }
+.ui2-side #ui2EditBtn[aria-pressed="true"] { background: var(--ac); color: var(--on); font-weight: 700; box-shadow: none; }
+.ui2-side #soundResetBtn { font-size: 10px; min-height: 48px; line-height: 1.2; }
+.ui2-meter { flex: 1 1 0; min-height: 90px; grid-template-columns: 9px 9px 1fr; grid-template-rows: minmax(0, 1fr) auto; column-gap: 4px; justify-content: center; align-items: stretch; justify-items: stretch; opacity: 1; padding: 6px 2px 0; }
+.ui2-meter i { width: auto; height: auto; }
+.ui2-meter ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; color: var(--fg2); font-size: 10px; font-variant-numeric: tabular-nums; }
+.ui2-meter ol li { line-height: 1; }
+.ui2-side .ui2-space { display: none; }
+
+/* ---- 再生の帯: 左に時刻、中央に 前へ・丸い再生・次へ、右に拡大率 ---- */
+.ui2-transport { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 0 8px; padding: 2px 10px; }
+.ui2-time { grid-column: 1; grid-row: 1; justify-self: start; font-size: 14px; }
+.ui2-playgroup { grid-column: 2; grid-row: 1; gap: 14px; }
+.ui2-zoomgroup { grid-column: 3; grid-row: 1; justify-self: end; }
+.ui2 .ui2-transport .info { grid-column: 1 / -1; grid-row: 2; }
+.ui2 .ui2-transport [data-icon] { width: 48px; height: 48px; padding: 0; background: transparent; border-color: transparent; font-size: 0; }
+.ui2 .ui2-transport [data-icon] span { display: none; }
+.ui2 .ui2-transport #playBtn { min-width: 48px; border-radius: 50%; background: #fff; color: #111; }
+
+/* ---- タイムライン: 上の帯 / 中身（縦に送れる） / 操作の帯 ---- */
+.ui2-tl-top { flex: none; display: flex; justify-content: flex-end; align-items: center; min-height: 50px; padding: 0 8px; }
+.ui2 .ui2-key { gap: 6px; border: 2px solid var(--kf); color: var(--kf); background: transparent; font-weight: 700; }
+.ui2 .ui2-key::before { width: 14px; height: 14px; }
+.ui2-tl-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.ui2-tools { flex: none; grid-template-columns: repeat(9, minmax(0, 1fr)); padding: 3px 0 2px; border-top: 1px solid var(--line); }
+.ui2-tools .ui2-tool { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px; min-height: 62px; padding-top: 8px; background: transparent; border-color: transparent; font-size: 11px; line-height: 1.2; }
+.ui2-tools .ui2-split { border-color: var(--ac); }
+.ui2-tools br { display: none; }
+
+/* ---- 右の欄: 名前と × / プリセット / タブ / 折りたたみ ---- */
+.ui2-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.ui2-head strong { font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui2 .ui2-head .btn { background: transparent; border-color: transparent; font-size: 22px; }
+.ui2-preset-row { display: flex; gap: 6px; padding: 6px 0; }
+.ui2 .ui2-preset-row .btn { flex: 1; font-size: 13px; padding: 2px 6px; }
+.ui2-tabs { display: grid; grid-template-columns: repeat(4, 1fr); margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.ui2 .ui2-tabs .btn { border: 0; border-radius: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--fg2); padding: 2px 0; white-space: nowrap; font-size: 13px; }
+.ui2 .ui2-tabs .btn[aria-selected="true"] { color: var(--fg); font-weight: 700; border-bottom-color: var(--ac); }
+.ui2-fold { margin-top: 6px; border: 1px solid var(--edge); border-radius: 8px; background: var(--p2); }
+.ui2-fold-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 10px; border: 0; background: transparent; color: var(--fg); font: inherit; font-weight: 700; text-align: left; cursor: pointer; touch-action: manipulation; }
+.ui2-fold-head::before { content: "▶"; font-size: 10px; color: var(--fg2); }
+.ui2-fold-head[aria-expanded="true"]::before { content: "▼"; }
+.ui2-fold-head i { margin-left: auto; width: 9px; height: 9px; transform: rotate(45deg); background: var(--kf); }
+.ui2-fold-body { padding: 0 8px 8px; }
+.ui2 .basic-panel { border: 0; padding: 0; }
+#basicName { display: none; }
+.ui2 .preset-panel { border: 0; padding: 0; }
+
+/* タブごとに出す欄。出る・出ないは、今の部品の hidden が先に決まる */
+.ui2-props[data-tab="video"] :is(#clipAudioPanel, #soundPanel, #voicePanel, #speedPanel) { display: none; }
+.ui2-props[data-tab="audio"] :is(.ui2-order, #textPanel, #photoPanel, #lookPanel, #speedPanel, #basicPanel, #presetSlot) { display: none; }
+.ui2-props[data-tab="speed"] :is(.ui2-order, #textPanel, #photoPanel, #lookPanel, #soundPanel, #voicePanel, #clipAudioPanel, #basicPanel, #presetSlot) { display: none; }
+.ui2-props[data-tab="motion"] :is(.ui2-order, #textPanel, #photoPanel, #lookPanel, #soundPanel, #voicePanel, #clipAudioPanel, #speedPanel, #presetSlot) { display: none; }
+.ui2-props[data-tab="motion"] #basicPanel :is(.bx-row, .bx-buttons, .text-help) { display: none; }
+.ui2-props[data-tab="motion"] #basicPanel .ui2-fold:is([data-fold="crop"], [data-fold="color"]) { display: none; }
+.ui2-props[data-tab="motion"] #basicPanel #kfBetween :is(.bx-row, .text-help) { display: revert; }
+.ui2-props[data-tab="motion"] #basicPanel #kfBetween .bx-row { display: grid; }
