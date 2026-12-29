@@ -1,0 +1,31 @@
+/* プロジェクト設定と、一覧へ戻る画面（VS-71）。押す所は 44px 以上。数値は実験的な初期値。 */
+.pj h3 { margin: 10px 0 4px; font-size: 12px; color: var(--fg2); }
+.pj-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.pj-grid .btn { min-height: 44px; padding: 2px 4px; font-variant-numeric: tabular-nums; }
+.ui2 .pj-grid .pj-wide { grid-column: 1 / -1; }
+.pj-value { margin: 8px 0 2px; font-variant-numeric: tabular-nums; }
+.pj [hidden] { display: none; }
+
+/* 一覧へ戻る画面（ホーム）: 「編集の一覧」を先に出し、1 本ずつを大きく見せる */
+.ui2 .ui2-drawer[data-view="list"] { display: flex; flex-direction: column; }
+.ui2 .ui2-drawer[data-view="list"] > .ui2-drawer-head { order: -2; flex: none; }
+.ui2 .ui2-drawer[data-view="list"] > section { flex: none; }
+.ui2 .ui2-drawer[data-view="list"] > #librarySection { order: -1; }
+.ui2 #libraryNewBtn { display: none; }
+.ui2 .pj-new { width: 100%; min-height: 44px; }
+.ui2 .library-item { border-color: var(--edge); background: var(--p2); }
+.ui2 .library-name { flex: 1 1 100%; font-size: 15px; }
+.ui2 .library-info { display: grid; gap: 1px; opacity: 1; color: var(--fg2); font-size: 12px; }
+.ui2 .library-info span { display: block; }
+/* 新規の欄の「素材を選ぶ」は、下へ送らなくても見えるように下端に付ける */
+.pj #pjNewActions:not([hidden]) { position: sticky; bottom: -16px; z-index: 1; padding: 6px 0 8px; background: var(--p1); }
+
+/* 背景の色の列（文字の色の列と同じ形） */
+.pj .pj-colors { flex-wrap: wrap; }
+.pj .pj-colors > .tp-color { flex: none; width: 44px; min-width: 44px; min-height: 44px; align-self: center; }
+.pj .pj-rates { flex-wrap: wrap; }
+.pj .pj-rates .btn { min-height: 44px; }
+.pj .pj-rates[hidden] { display: none; }
+/* 保存先（プロジェクトごと）。狭い欄では縦に並べる */
+#pjDestination { flex-wrap: wrap; }
+#pjDestination .btn { flex: 1 0 auto; white-space: nowrap; }

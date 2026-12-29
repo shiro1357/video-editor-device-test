@@ -1,0 +1,20 @@
+/* 新しい画面の「エクスポート」（VS-70）。欄の中身と、書き出し中の全面の表示。大きさは「実験的な初期値」。 */
+/* 今の書き出しの欄は、今の部品が使うので残して、隠す */
+.ui2-drawer[data-view="export"] > #exportSection { display: none; }
+#ex2Section h3 { margin: 12px 0 2px; font-size: 12px; color: var(--fg2); }
+#ex2Section .btn { min-height: 44px; }
+#ex2Section .btn[disabled] { opacity: 0.4; cursor: not-allowed; }
+.ex2-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.ex2-row > .btn { flex: 1 1 0; min-width: 44px; padding: 2px 4px; }
+.ex2-presets > .btn { flex-basis: 40%; }
+.ex2-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 6px 0; font-size: 12px; }
+.ex2-field select { width: 100%; min-height: 44px; box-sizing: border-box; border: 1px solid var(--edge); border-radius: 4px; background: var(--p2); color: var(--fg); font: inherit; font-size: 16px; padding: 2px 6px; }
+#ex2Section .export-box { margin-top: 8px; }
+
+.ex2-overlay { border: 0; padding: 0; background: transparent; color: var(--fg); max-width: min(92vw, 420px); }
+.ex2-overlay::backdrop { background: rgba(0, 0, 0, 0.82); }
+.ex2-card { padding: 20px; border-radius: 8px; background: var(--p1); border: 1px solid var(--edge); text-align: center; }
+.ex2-card progress { width: 100%; }
+.ex2-percent { font-size: 34px; margin: 8px 0; }
+.ex2-card .btn { min-width: 160px; min-height: 48px; border: 1px solid var(--edge); border-radius: 4px; font: inherit; font-weight: 700; }
+.ex2-card .export-cancel { background: #b00020; color: #fff; }
