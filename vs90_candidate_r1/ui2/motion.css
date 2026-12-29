@@ -1,0 +1,34 @@
+/* 開く・閉じるの動き（VS-87）。承認した見本（Edit.dc.html）の時間と曲線に合わせる:
+   左の欄・右の欄は 0.26s、折りたたみは 0.24s、中身と小さい窓は 0.22s の「下から 6px、うすい所から」（どれも ease）。
+   端末の「視差効果を減らす」がオンのときは、動かさない。 */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes mo-fi { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  /* 左の欄: 幅が伸び縮みする。閉じ終わるまで中身は出したまま。「編集の一覧」は画面いっぱいに出る形があるので動かさない */
+  .work.ui2 { transition-duration: 0.26s; }
+  .ui2 .below.ui2-drawer:not([data-view="list"]):not([data-shown="list"]) { transition: width 0.26s ease, padding 0.26s ease, visibility 0.26s; }
+  /* 動いている間は、中身を開ききった幅のままにする（文が折り返し直さない） */
+  .ui2 .below.ui2-drawer[data-moving] { overflow-x: hidden; }
+  .ui2 .below.ui2-drawer[data-moving] > * { min-width: 248px; }
+
+  /* 右の欄: 閉じる間も中身が見えている */
+  .ui2 .ui2-props { transition: visibility 0.26s; }
+
+  /* 右の欄の中身と、小さい窓・知らせ: 出るときに、下から浮き上がる（閉じるときはすぐ消える） */
+  .ui2-props-in > .text-panel, #presetSlot, .ui2-props-in > .text-help,
+  .voice-block > .voice-panel, .tl-menu, .tl-move, .vs77-card, .cs-dialog > *, .ui2-alerts, .ui2-toast p,
+  #ex2RangeBox, #ex2Body, .ui2 details[open] > :not(summary) { animation: mo-fi 0.22s ease; }
+
+  /* 右向きの三角が、下向きへ回る */
+  .ui2-fold-head::before { display: inline-block; transition: transform 0.24s; }
+  .ui2-fold-head[aria-expanded="true"]::before { content: "▶"; transform: rotate(90deg); }
+}
+/* 左の欄を閉じる間、直前の中身を出したままにする（閉じ終わると欄ごと見えなくなる） */
+.ui2-drawer[data-view=""][data-shown="media"] > section[data-view="media"], .ui2-drawer[data-view=""][data-shown="audio"] > section[data-view="audio"],
+.ui2-drawer[data-view=""][data-shown="text"] > section[data-view="text"], .ui2-drawer[data-view=""][data-shown="graphic"] > section[data-view="graphic"],
+.ui2-drawer[data-view=""][data-shown="voice"] > section[data-view="voice"], .ui2-drawer[data-view=""][data-shown="effect"] > section[data-view="effect"],
+.ui2-drawer[data-view=""][data-shown="transition"] > section[data-view="transition"], .ui2-drawer[data-view=""][data-shown="settings"] > section[data-view="settings"],
+.ui2-drawer[data-view=""][data-shown="drive"] > section[data-view="drive"], .ui2-drawer[data-view=""][data-shown="export"] > section[data-view="export"] { display: block; }
+
+/* 折りたたみが閉じる間だけ、中身を出しておく（ui2/motion.js） */
+.mo-closing[hidden] { display: block !important; pointer-events: none; }
