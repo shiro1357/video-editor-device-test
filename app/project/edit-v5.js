@@ -20,6 +20,8 @@ import { mergeEffects } from './effects-v9.js';
 import { KEYFRAME_LOOPS, canLoop } from './keyframe-loop.js';
 import { createReplaceCommands } from './edit-replace.js';
 import { createNoiseCommands, moveNoise } from './edit-noise.js';
+import { createCompoundCommands } from './edit-compound.js';
+import { addCompound, compoundsOf, joinCompound } from './compound.js';
 
 /** この部品で増えた「できない理由」（EditError の code）。 */
 export const EDIT_ERROR_CODES_V5 = Object.freeze([
@@ -591,6 +593,7 @@ export function createEditV5(kit) {
     fitAnimation(right);
     track.clips.push(right);
     sortByStart(track.clips);
+    joinCompound(seq, clip.id, newId);
     if (right.kind === 'video') {
       splitLinkedAudio(seq, draft.assets, right);
       rebuildLinkedAudio(seq, draft.assets);
@@ -658,6 +661,7 @@ export function createEditV5(kit) {
     audio.gain *= from.gain;
     audio.muted = audio.muted || from.muted;
     placeClip(seq, audio, { kind: 'audio', followMode: 'follow-main' });
+    joinCompound(seq, video.id, audio.id);
     guardEffects(seq, excess);
     return { project: finish(draft), clipIds: [video.id, audio.id] };
   }
@@ -979,6 +983,12 @@ export function createEditV5(kit) {
 
   // ---------------------------------------------------------------- コピー・貼付け・複製
 
+  /** 2 つ以上を写したまとまり（元の ID の一覧）。 @param {any} seq @param {Set<string>} ids */
+  function compoundCopy(seq, ids) {
+    const list = compoundsOf(seq).map(g => g.clipIds.filter(id => ids.has(id))).filter(g => g.length > 1);
+    return list.length ? { compounds: list } : {};
+  }
+
   /**
    * コピー。編集データは変えない（命令ではないので、履歴には入れない）。返した値を pasteClips に渡す。
    * @param {any} project @param {{clipIds: string[], migration?: any}} input
@@ -1011,6 +1021,7 @@ export function createEditV5(kit) {
     return copy({
       format: CLIPBOARD_FORMAT, items: list, ...(fonts.length ? { fonts } : {}), // 貼るときに、使わなくなって消えた一覧を戻すため（VS-72）
       assets: draft.assets.filter((/** @type {any} */ a) => assetIds.has(a.id)),
+      ...compoundCopy(seq, ids),
       voiceGroups: (seq.voiceGroups || []).filter((/** @type {any} */ g) => ids.has(g.textClipId) && ids.has(g.audioClipId))
     });
   }
@@ -1044,6 +1055,10 @@ export function createEditV5(kit) {
       if (taken.has(id)) throw fail('DUPLICATE_ID', 'クリップ ID ' + id + ' は使われている');
       taken.add(id);
       idMap[e.clip.id] = /** @type {string} */ (id);
+    }
+    for (const g of Array.isArray(board.compounds) ? board.compounds : []) {
+      const next = g.map((/** @type {string} */ id) => idMap[id]).filter(Boolean);
+      if (next.length > 1) addCompound(seq, next);
     }
     const scenes = board.items.filter((/** @type {any} */ e) => e.kind === 'main'), items = board.items.filter((/** @type {any} */ e) => e.kind !== 'main');
     const images = items.filter((/** @type {any} */ e) => e.clip.kind === 'image').length;
@@ -1160,6 +1175,7 @@ export function createEditV5(kit) {
     p = v2.addImageClip(p, { asset: input.asset, clipId: input.freezeClipId, durationUs: input.durationUs, ...(beforeClipId === undefined ? {} : { beforeClipId }) }).project;
     const { draft, seq } = open(p);
     const still = findAny(seq, input.freezeClipId).clip;
+    joinCompound(seq, clip.id, still.id);
     const local = Math.min(at - clip.timelineStartUs, lengthOf(clip));
     const transform = { ...clip.transform };
     /** @type {Record<string, any[]>} */
@@ -1472,6 +1488,7 @@ export function createEditV5(kit) {
       deleteSelection, moveSelection, moveToHead, pasteClips, duplicateClips, freezeFrame, removeSilence,
       setKeyframes, setKeyframeLoop, setReverse, addRegionCover, removeRegionCover,
       ...createCurveCommands({ fail, open, requireKeys, findAny, resizeScene, resizeItem, v2, setItemSpeed }),
+      ...createCompoundCommands({ fail, open, finishInput, requireKeys, findAny }),
       ...createNoiseCommands({ fail, open, finishInput, requireKeys, requireChange, findAny }),
       ...createReplaceCommands({ fail, open, finishInput, requireKeys, findPicture, mainTrack, useAsset, commands, unfold, shadowOf, overlayClips, limits })
     },

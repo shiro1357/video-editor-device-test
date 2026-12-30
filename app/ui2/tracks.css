@@ -83,7 +83,7 @@
 .tl-grip:focus-visible { outline: 2px solid var(--fg); }
 .work.ui2.no-edit .tl-grip { display: none; }
 /* 左と右の欄が両方開いて狭いときは、字が重ならない幅にして、横に送れるようにする */
-.work.ui2.props-open:has(#below:not([data-view=""])) .ui2-tools { grid-template-columns: repeat(11, minmax(52px, 1fr)); overflow-x: auto; scrollbar-width: none; }
+.work.ui2.props-open:has(#below:not([data-view=""])) .ui2-tools { grid-template-columns: repeat(13, minmax(52px, 1fr)); overflow-x: auto; scrollbar-width: none; }
 /* 段の境目の細い線: キーフレームのボタンの列 / 目盛り（マーカー）/ 波形 / 段。キーフレームの行どうしにも引く */
 .ui2-tl-top { border-bottom: 1px solid var(--edge); }
 .tl-marks { border-bottom-color: var(--edge); }

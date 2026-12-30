@@ -925,7 +925,7 @@ async function openStored(storeId) {
   });
   return out;
 }
-/** @type {any} */ (window).__editorV5 = { apply: applyV5, audioInfo, addStill, addSounds, dropSounds, appendMaterial, addMaterial, materialFile, importMaterials, clearForNew, addOverlaySource, addNamedStill, openStored, addText: onAddText };
+/** @type {any} */ (window).__editorV5 = { apply: applyV5, audioInfo, addStill, addSounds, dropSounds, addRecording: voicePanel.addRecording, appendMaterial, addMaterial, materialFile, importMaterials, clearForNew, addOverlaySource, addNamedStill, openStored, addText: onAddText };
 /** editor2.html の段（VS-75。ui2/tracks.js）の帯が使う窓口。今の帯（open-close.js）と同じ順の扱いで、選ぶ・動かす。 */
 const DRAG_PLAN = /** @type {const} */ ({ text: 'textPlan', bgm: 'bgmPlan', voice: 'voicePlan', photo: 'photoPlan' });
 const SELECT = /** @type {const} */ ({ text: 'selectText', bgm: 'selectBgm', voice: 'selectVoice', photo: 'selectPhoto', scene: 'select' });
@@ -984,4 +984,4 @@ async function openAssets(assets) {
 /** @type {any} */ (window).__editorExport = exportPanel.screen;
 
 // 試験（headless Chromium）から状態を読むための窓口。画面の動きには使わない
-/** @type {any} */ (window).__editorPage = { get: () => page.ed, idle: () => !!page.ed && !page.busy && !page.switching && !page.exporting, report, isPlaying: () => page.playing, visuals: stripVisuals, setTesting: (/** @type {any} */ v) => { page.testing = v; } };
+/** @type {any} */ (window).__editorPage = { get: () => page.ed, idle: () => !!page.ed && !page.busy && !page.switching && !page.exporting, report, isPlaying: () => page.playing, headFrame: () => headFrame(), visuals: stripVisuals, setTesting: (/** @type {any} */ v) => { page.testing = v; } };

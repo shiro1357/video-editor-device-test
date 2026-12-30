@@ -29,7 +29,10 @@ export { TEXT_DETAIL_KEYS, TEXT_DETAIL_RANGES } from './text-details.js';
 export { validateProjectV12 } from './validate-project-v12.js';
 export { validateProjectV13 } from './validate-project-v13.js';
 export { validateProjectV14 } from './validate-project-v14.js';
-export { validateProjectV15, validateAnyProject } from './validate-project-v15.js';
+export { validateProjectV15 } from './validate-project-v15.js';
+// 番号 16（v1.16: コンパウンド）。番号 1〜16 を見分ける validateAnyProject もここ。
+export { validateProjectV16, validateAnyProject } from './validate-project-v16.js';
+export { compoundsOf, usesCompounds } from './compound.js';
 export { usesSkin } from './skin.js';
 export { fillOf, isBackgroundColor, usesBackgroundColor } from './background.js';
 export { noiseProblems, noiseReductionOf, sameNoise } from './noise-reduction.js';

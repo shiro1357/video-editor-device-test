@@ -3,6 +3,7 @@
 // 離したあと 2 つ以上が残っていれば、選んだ物をつかんで横に引くと、まとめて動く（クリップの端への吸い付きも効く）。編集は COMMANDS_V5 の命令 1 つ（「元に戻す」1 回）。
 // 数値（端の 70px・送る速さ）は、実験的な初期値。表示は textContent だけ。
 import { frameToUs } from '../edit-core/index.js';
+import { compoundsOf } from '../project/index.js';
 import { usToFramePos, xToFrame, frameToX, exceedsTap } from '../editor/strip-math.js';
 import { jumpTo } from './keyframes.js';
 import { boxHits, hitAt, snapDelta, toggled } from './multi-math.js';
@@ -28,7 +29,9 @@ const button = /** @type {HTMLButtonElement} */ ($('ui2Multi'));
 const layer = make('div', 'ms-layer'), marks = make('div', 'ms-marks'), rect = make('div', 'ms-rect');
 layer.id = 'msLayer'; marks.id = 'msMarks'; marks.setAttribute('aria-hidden', 'true'); rect.hidden = true;
 layer.hidden = true;
-document.body.append(marks, layer, rect);
+const bands = make('div', 'ms-marks ms-bands');
+bands.setAttribute('aria-hidden', 'true'); bands.hidden = true;
+document.body.append(bands, marks, layer, rect);
 const chip = make('span', 'ms-chip');
 chip.id = 'msChip'; chip.hidden = true;
 const count = make('span', ''), clearBtn = make('button', 'btn', '解除');
@@ -36,6 +39,24 @@ clearBtn.type = 'button'; clearBtn.id = 'msClear';
 chip.append(count, clearBtn);
 /** @type {HTMLElement} */ (document.querySelector('.ui2-tl-top')).prepend(chip);
 const body = /** @type {HTMLElement} */ (document.querySelector('.ui2-tl-body'));
+
+/** 今の編集のコンパウンド（まとまり）。 */
+function groups() {
+  const s = edit()?.session;
+  return s ? compoundsOf(s.project.sequences.find((/** @type {any} */ x) => x.id === s.project.activeSequenceId)) : [];
+}
+/** まとまりの物を 1 つでも含めば、全部を足す。 @param {string[]} list */
+const expand = list => [...new Set([...list, ...groups().filter(g => g.clipIds.some(id => list.includes(id))).flatMap(g => g.clipIds)])];
+/** タップした物の入り切り（まとまりは、まとめて）。 @param {string[]} list @param {string} id */
+function toggle(list, id) {
+  const g = groups().find(x => x.clipIds.includes(id));
+  if (!g) return toggled(list, id);
+  return list.includes(id) ? list.filter(x => !g.clipIds.includes(x)) : expand([...list, id]);
+}
+// 指やマウスが押されている間は、1 つの選びをまとまりの選びに替えない（帯を引いている途中を崩さない）
+const pointers = new Set();
+document.addEventListener('pointerdown', ev => pointers.add(ev.pointerId), true);
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, ev => pointers.delete(/** @type {PointerEvent} */ (ev).pointerId), true);
 
 function clear() { ids = []; locked = false; held = false; }
 clearBtn.addEventListener('click', clear);
@@ -106,7 +127,7 @@ function update() {
   const v = view();
   if (drag.kind === 'box') {
     const y0 = drag.contentY - body.scrollTop, hits = boxHits(rows(), { us0: drag.us, us1: v.usAt(drag.cx), y0, y1: drag.cy });
-    ids = [...new Set([...drag.base, ...hits])];
+    ids = expand([...drag.base, ...hits]);
     const a = area(), x0 = v.xOf(drag.us), l = Math.max(a.left, Math.min(x0, drag.cx)), r = Math.min(a.left + a.width, Math.max(x0, drag.cx));
     const t = Math.max(a.top, Math.min(y0, drag.cy)), b = Math.min(a.top + a.height, Math.max(y0, drag.cy));
     rect.hidden = false;
@@ -153,9 +174,9 @@ function up(ev) {
   const delta = d.deltaUs;
   stop();
   if (cancelled) { if (d.kind === 'box') ids = d.base; return; }
-  if (d.kind === 'box' && !d.moved && d.hit) ids = toggled(ids, d.hit);
+  if (d.kind === 'box' && !d.moved && d.hit) ids = toggle(ids, d.hit);
   if (d.kind === 'move' && d.moved && delta !== 0) void moveBy(delta);
-  if (d.kind === 'move' && !d.moved && on() && d.hit) ids = toggled(ids, d.hit);
+  if (d.kind === 'move' && !d.moved && on() && d.hit) ids = toggle(ids, d.hit);
 }
 document.addEventListener('pointermove', move);
 document.addEventListener('pointerup', up);
@@ -190,7 +211,7 @@ let downAt = 0, used = false, wasLocked = false, pressed = /** @type {number|nul
 function begin() {
   const e = edit(), s = e.session;
   const one = s.selectedId || s.selectedTextId || s.selectedBgmId || s.selectedVoiceId || s.selectedPhotoId || w.__ui2Tracks?.videoSel();
-  if (!ids.length && one) ids = [one];
+  if (!ids.length && one) ids = expand([one]);
   w.__ui2Tracks?.setVideoSel(null);
   return w.__editorTracks.select('scene', null);
 }
@@ -245,7 +266,7 @@ document.addEventListener('keydown', ev => {
 w.__multi = {
   ids: () => ids.slice(),
   /** 貼った・複製した物を選び直す。 @param {string[]} next */
-  set(next) { ids = next.slice(); },
+  set(next) { ids = expand(next); },
   clear
 };
 
@@ -261,13 +282,21 @@ function draw() {
     // ほかの物を選んだら（帯の外からでも）、まとめての選びは終わり
     if (!on() && (s.selectedId || s.selectedTextId || s.selectedBgmId || s.selectedVoiceId || s.selectedPhotoId || w.__ui2Tracks?.videoSel())) ids = [];
   }
+  // コンパウンドの物を 1 つ選んだら、まとまり全部の選びにする
+  const one = s && (s.selectedId || s.selectedTextId || s.selectedBgmId || s.selectedVoiceId || s.selectedPhotoId || w.__ui2Tracks?.videoSel());
+  if (one && !on() && !drag && !pointers.size && edit() && !w.__editorPage.isPlaying() && groups().some(g => g.clipIds.includes(one))) {
+    w.__ui2Tracks?.setVideoSel(null);
+    if (w.__editorTracks.select('scene', null)) ids = expand([one]);
+  }
+  drawCompounds(list);
   if (button.disabled !== !(s && s.clips.length)) button.disabled = !(s && s.clips.length);
   const lit = String(on());
   if (button.getAttribute('aria-pressed') !== lit) button.setAttribute('aria-pressed', lit);
   if (layer.hidden !== !on()) layer.hidden = !on();
   const show = !!s && (ids.length > 0 || on());
   if (chip.hidden !== !show) chip.hidden = !show;
-  const text = ids.length + ' 個を選択中';
+  const whole = groups().some(g => g.clipIds.length === ids.length && g.clipIds.every(id => ids.includes(id)));
+  const text = whole ? 'コンパウンド（' + ids.length + ' 個）' : ids.length + ' 個を選択中';
   if (count.textContent !== text) count.textContent = text;
   const many = ids.length > 0;
   if (single.hidden !== many) single.hidden = many;
@@ -284,6 +313,22 @@ function draw() {
     const el = marks.children[i];
     el.dataset.id = b.id;
     el.style.cssText = 'left:' + b.x + 'px;top:' + b.y + 'px;width:' + b.w + 'px;height:' + b.h + 'px';
+  });
+}
+/** まとまりの物の上の端に、細い印を出す（選んでいなくても分かるように）。 @param {ReturnType<typeof rows>} list */
+function drawCompounds(list) {
+  const members = new Set(groups().flatMap(g => g.clipIds));
+  if (!members.size) { bands.hidden = true; return; }
+  const a = area(), v = view();
+  bands.hidden = false;
+  place(bands, a);
+  const boxes = list.flatMap(r => r.items.filter(i => members.has(i.id)).map(i => ({ id: i.id, x: v.xOf(i.startUs) - a.left, w: v.xOf(i.endUs) - v.xOf(i.startUs), y: r.top - a.top + 2 })));
+  while (bands.children.length > boxes.length) bands.lastChild.remove();
+  while (bands.children.length < boxes.length) bands.append(make('i', 'ms-band'));
+  boxes.forEach((b, i) => {
+    const el = bands.children[i];
+    el.dataset.id = b.id;
+    el.style.cssText = 'left:' + b.x + 'px;top:' + b.y + 'px;width:' + Math.max(0, b.w) + 'px';
   });
 }
 function tick() {

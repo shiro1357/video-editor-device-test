@@ -34,6 +34,7 @@
 [data-icon="keyframe"]::before { -webkit-mask-image: url("./icons/keyframe.svg"); mask-image: url("./icons/keyframe.svg"); }
 .ui2 #playBtn[data-playing="true"]::before { -webkit-mask-image: url("./icons/pause.svg"); mask-image: url("./icons/pause.svg"); }
 [data-icon="link"]::before { -webkit-mask-image: url("./icons/link.svg"); mask-image: url("./icons/link.svg"); }
+[data-icon="compound"]::before { -webkit-mask-image: url("./icons/compound.svg"); mask-image: url("./icons/compound.svg"); }
 [data-icon="clipsave"]::before { -webkit-mask-image: url("./icons/clipsave.svg"); mask-image: url("./icons/clipsave.svg"); }
 [data-icon="keycut"]::before { -webkit-mask-image: url("./icons/keycut.svg"); mask-image: url("./icons/keycut.svg"); }
 [data-icon="keyback"]::before { -webkit-mask-image: url("./icons/keyback.svg"); mask-image: url("./icons/keyback.svg"); }

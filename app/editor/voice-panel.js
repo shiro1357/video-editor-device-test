@@ -122,10 +122,11 @@ export function createVoicePanel(page, { $, say, refresh, redraw, refuse, comman
   const progress = v => { working = v; redraw(); };
 
   /**
+   * recordedAt: 録音のとき、録り始めたコマ。ほかの声と重なっても、そこに置く。
    * 選んだファイルを足す。今の位置から並べる。途中の中止・編集の入れ替わりでは、何も置かず、今回入れた分を保存庫から消す。
-   * @param {readonly File[]} files
+   * @param {readonly File[]} files @param {number} [recordedAt]
    */
-  async function add(files) {
+  async function add(files, recordedAt) {
     const e = page.ed;
     if (!e || !e.session.clips.length) { say(messageFor('VOICE_NEEDS_EDIT')); return; }
     const audio = files.filter(f => !isText(f)), texts = files.filter(isText);
@@ -134,7 +135,7 @@ export function createVoicePanel(page, { $, say, refresh, redraw, refuse, comman
     if (e.session.voices.length + audio.length > EFFECT_LIMITS.count) { refuse('EFFECT_TOO_MANY'); return; }
     if (!leaveText()) return;
     stopPlayback(true);
-    const playheadUs = Math.round(headFrame() * 1e6 * e.session.frameRate.den / e.session.frameRate.num);
+    const playheadUs = Math.round((recordedAt ?? headFrame()) * 1e6 * e.session.frameRate.den / e.session.frameRate.num);
     const mine = ctl = page.importCtl = new AbortController();
     notice = null;
     page.soundOpen = false;
@@ -165,12 +166,13 @@ export function createVoicePanel(page, { $, say, refresh, redraw, refuse, comman
       }
       const info = stopped() ? undefined : await audioInfo();
       if (stopped() || info === undefined) { say(mine.signal.aborted ? '中止しました。何も足していません。' : null); return; }
-      const plan = voices.length ? planVoices({ project: e.session.project, voices, txtFiles, playheadUs, newId: () => 'clip-' + newId(), ...(info ? { audioStreamsByAsset: info } : {}) }) : null;
+      const plan = voices.length ? planVoices({ project: e.session.project, voices, txtFiles, playheadUs, overlap: recordedAt !== undefined, newId: () => 'clip-' + newId(), ...(info ? { audioStreamsByAsset: info } : {}) }) : null;
       let added = false;
       if (plan && plan.input) added = command((s, f) => s.voiceAdd(plan.input, f));
       if (plan && plan.input && !added) return; // 理由は command が出している
       if (added && plan) for (const p of plan.placed) used.add(voices[p.index].storeId);
       show(e.session, plan, failures, unreadable);
+      if (added && recordedAt !== undefined) { const n = /** @type {any} */ (notice); n.head = '録音を足しました。'; n.credit = false; redraw(); }
     } finally {
       // 置かなかった分のうち、今回新しく入れたものは、保存庫に残さない
       const extra = [...new Set(got.filter(g => g.fresh && !used.has(g.entry.id)).map(g => g.entry.id))];
@@ -210,5 +212,14 @@ export function createVoicePanel(page, { $, say, refresh, redraw, refuse, comman
   $('voiceInput').addEventListener('change', () => { const files = [...$('voiceInput').files]; $('voiceInput').value = ''; if (files.length) void exclusive(() => add(files)); });
   $('voiceCancelBtn').addEventListener('click', () => { if (ctl) ctl.abort(); });
 
-  return { draw, commit };
+  /** 録音を 1 つ、録り始めた位置に置く。置けたら true。 @param {File} file @param {number} startFrame */
+  async function addRecording(file, startFrame) {
+    const e = page.ed;
+    if (!e || page.busy || page.switching || page.exporting) return false;
+    const count = () => e.session.voices.length, before = count();
+    await exclusive(() => add([file], startFrame));
+    return page.ed === e && count() > before;
+  }
+
+  return { draw, commit, addRecording };
 }
