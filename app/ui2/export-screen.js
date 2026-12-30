@@ -1,10 +1,11 @@
-// 新しい画面の「エクスポート」（VS-70）。種類（動画・画像・音だけ）を選び、設定して書き出す。
+// 新しい画面の「エクスポート」（VS-70）。全画面の 1 枚で、左（3 分の 2）はプレビューと書き出す範囲、右（3 分の 1）は種類・ファイル名・設定。
+// プレビューは編集の画面の物をそのまま使い、開いている間だけ左の場所へ重ねる（作り直さない）。
 // 中身は app/export2（VS-60 の部品）と app/export。編集と再生を止める・戻すのは、今の書き出しと同じ editor/exporting.js（窓口 window.__editorExport）。
 // 流れ: 設定を変える → そのたびに始める前の確かめ（できなければ理由を出して始められない）→ 開始 → 全面の表示（％・残り・中止）→ ダウンロード／消す。
 // 自動でダウンロードしない。自動でやり直さない。表示は textContent だけ。数値（大きさ・速さ・画質など）は「実験的な初期値」。
-import { canUseHevc, estimateBytes, exportMessage, startExport, videoFileName } from '../export/index.js';
+import { canUseHevc, estimateBytes, exportMessage, startExport } from '../export/index.js';
 import { CUSTOM_PIXELS_MAX, CUSTOM_SIDE_MAX, CUSTOM_SIDE_MIN, DEFAULT_CHOICE } from '../export/settings.js';
-import { CHOICES_NEXT, checkAudioExport, checkExport, editFrameCount, exportFileName, exportGif, exportStill, GIF_RATES, GIF_SIDES, keepsAlpha, planExport, planGif, sizeOf, spanOf, startAudioExport } from '../export2/index.js';
+import { CHOICES_NEXT, checkAudioExport, checkExport, editFrameCount, exportGif, exportStill, GIF_RATES, GIF_SIDES, keepsAlpha, planExport, planGif, sizeOf, spanOf, startAudioExport } from '../export2/index.js';
 import { CHANGED_NOTE, CLIPPED_NOTE, durationText, progressText, sizeText } from '../editor/export-panel.js';
 import { codecItems, rateItems, rateNote } from '../editor/export-options.js';
 import { codeOf, messageFor } from '../editor/messages.js';
@@ -34,7 +35,7 @@ const ALLOWED = Object.freeze({
 const VIDEO_KEYS = Object.freeze(['size', 'rate', 'quality', 'codec', 'container', 'channels', 'sampleRate', 'audioBitrate']);
 /** よく使う組み合わせ。大きさ以外は、初めの値に戻す。 @type {readonly {id: string, label: string, values: Record<string, any>}[]} */
 export const PRESETS = Object.freeze([
-  { id: 'same', label: 'そのまま', values: { size: 'same' } },
+  { id: 'same', label: '編集と同じ', values: { size: 'same' } },
   { id: 'fhd', label: 'FHD', values: { size: 'fhd' } },
   { id: '4k', label: '4K', values: { size: '4k' } },
   { id: 'tall', label: '縦長', values: { size: 'custom', width: 1080, height: 1920 } }
@@ -50,6 +51,15 @@ export function normalizeSettings(v) {
   return out;
 }
 
+/** ファイル名に使えない字を除いた名前（拡張子は付けない）。空になったら '動画'。 @param {unknown} v */
+export const safeFileName = v => String(v ?? '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '').trim().replace(/^\.+/, '').slice(0, 80).trim() || '動画';
+/** 「分:秒:コマ」（「分:秒」「秒」でもよい）→ コマの番号。読めなければ null。 @param {string} text @param {{num: number, den: number}} rate */
+export function parseTime(text, rate) {
+  const parts = String(text).trim().replace(/：/g, ':').split(':');
+  if (parts.length > 3 || parts.some((x, i) => !(i === parts.length - 1 && parts.length < 3 ? /^\d+(\.\d+)?$/ : /^\d+$/).test(x))) return null;
+  const fps = Math.max(1, Math.round(rate.num / rate.den)), n = parts.map(Number);
+  return n.length === 3 ? (n[0] * 60 + n[1]) * fps + n[2] : Math.round((n.length === 2 ? n[0] * 60 + n[1] : n[0]) * fps);
+}
 const SIZE_NAMES = /** @type {Record<string, string>} */ ({ same: '編集と同じ', '4k': '4K', qhd: 'QHD', fhd: 'FHD', hd: 'HD', sd: 'SD', custom: 'カスタム（自分で指定）' });
 /** 大きさの欄の項目。選べないものも出す（選ぶと、理由が出る）。 @param {any} playlist @returns {{value: string, label: string}[]} */
 export function sizeChoices(playlist) {
@@ -66,7 +76,11 @@ let settings = load();
 function load() { try { return normalizeSettings(JSON.parse(window.localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (_) { return { ...DEFAULTS }; } }
 function remember() { try { window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (_) { /* 覚えられないだけ */ } }
 
-/** @type {''|'video'|'image'|'audio'|'gif'} */ let kind = '';
+/** @type {'video'|'image'|'audio'|'gif'} */ let kind = 'video';
+/** 書き出し画面を開いているか */ let opened = false;
+/** 自分で入れたファイル名（null ならプロジェクト名） @type {string|null} */ let typedName = null;
+/** ファイル名を入れた編集 @type {object|null} */ let nameMark = null;
+/** つまんでいる端（指を離すまで、ここで表示する） @type {{edge: 'start'|'end'|'seek', frame: number, id: number}|null} */ let drag = null;
 /** 書き出す範囲（編集のコマ [startFrame, endFrame)。null は全体） @type {{startFrame: number, endFrame: number}|null} */ let range = null;
 /** 範囲を決めた編集。別の編集を開いたら、全体に戻す @type {object|null} */ let rangeMark = null;
 /** 今の編集の写し（編集が変わったら作り直す） @type {{project: any, playlist: any, unknownColor: boolean}|null} */ let plan = null;
@@ -114,7 +128,7 @@ const show = (/** @type {any} */ e, /** @type {boolean} */ on) => { if (e.hidden
 const setText = (/** @type {any} */ e, /** @type {string} */ v) => { if (e.textContent !== v) e.textContent = v; };
 const line = (/** @type {string} */ id, cls = 'muted') => el('p', { id, class: cls });
 
-const kindButtons = /** @type {const} */ ([['video', '動画'], ['image', '画像'], ['audio', '音だけ'], ['gif', 'GIF']]).map(([k, label]) =>
+const kindButtons = /** @type {const} */ ([['video', '動画'], ['image', '画像'], ['audio', '音声のみ'], ['gif', 'GIF']]).map(([k, label]) =>
   button('ex2Kind-' + k, label, () => { kind = k; colorAsked = false; status = ''; changed(); }));
 const presetButtons = PRESETS.map(p => button('ex2Preset-' + p.id, p.label, () => { settings = presetSettings(p.values, settings); remember(); changed(); }));
 
@@ -136,32 +150,70 @@ function resize(key, v) {
   remember(); changed();
 }
 
-const rangeBox = el('div', { id: 'ex2RangeBox' });
-const rangeSliders = el('div');
-const startSlider = slider(rangeSliders, { id: 'ex2Start', label: '開始', min: 0, max: 1, unit: 'コマ', onCommit: v => setRange(Math.round(v), null) });
-const endSlider = slider(rangeSliders, { id: 'ex2End', label: '終了', min: 1, max: 1, unit: 'コマ', onCommit: v => setRange(null, Math.round(v)) });
-rangeBox.append(el('h3', { text: '範囲' }), line('ex2RangeText', 'state'),
-  el('div', { class: 'ex2-row' }, [button('ex2StartHere', '開始を今の位置に', () => hereRange('start')), button('ex2EndHere', '終了を今の位置に', () => hereRange('end'))]),
-  rangeSliders, button('ex2RangeAll', '全体に戻す', () => { range = null; changed(); }));
+// ---- 左: 書き出す範囲（帯の両端をつまむか、時刻を入れる） ----
+const clipMarks = el('div', { class: 'ex2-marks' });
+const selection = el('div', { id: 'ex2Selection', class: 'ex2-selection' });
+const playhead = el('div', { id: 'ex2Playhead', class: 'ex2-playhead' });
+const handle = (/** @type {string} */ id, /** @type {string} */ label) => el('div', { id, class: 'ex2-handle', role: 'slider', ariaLabel: label });
+const startHandle = handle('ex2HandleStart', '範囲の開始'), endHandle = handle('ex2HandleEnd', '範囲の終了');
+const track = el('div', { id: 'ex2Track', class: 'ex2-track' }, [clipMarks, selection, playhead, startHandle, endHandle]);
+/** 時刻の欄 1 つ。 @param {'start'|'end'} edge @param {string} id @param {string} label */
+function timeField(edge, id, label) {
+  const input = el('input', { id, type: 'text', autocomplete: 'off', spellcheck: false });
+  input.addEventListener('change', () => {
+    if (!plan) return;
+    const f = parseTime(input.value, plan.playlist.frameRate);
+    input.dataset.typed = '';
+    if (f === null) { status = '時刻は「分:秒:コマ」で入れてください（例 00:12:00）。'; draw(); return; }
+    if (edge === 'start') setRange(f, null); else setRange(null, f);
+    seek(edge === 'start' ? (range?.startFrame ?? 0) : (range?.endFrame ?? editFrameCount(plan.playlist)) - 1);
+  });
+  input.addEventListener('input', () => { input.dataset.typed = '1'; });
+  input.addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter') input.blur(); });
+  return { el: el('label', { class: 'ex2-time' }, [el('span', { text: label }), input]), input };
+}
+const startField = timeField('start', 'ex2StartNum', '開始'), endField = timeField('end', 'ex2EndNum', '終了');
+const playButton = button('ex2Play', '再生', () => playRange());
+const rangeBox = el('div', { id: 'ex2RangeBox' }, [
+  el('div', { class: 'ex2-timebar' }, [playButton, el('span', { id: 'ex2Now' }), line('ex2RangeText', 'state')]),
+  track,
+  el('div', { class: 'ex2-edges' }, [
+    el('div', { class: 'ex2-edge' }, [startField.el, button('ex2StartHere', '開始を今の位置に', () => hereRange('start'))]),
+    button('ex2RangeAll', '全体に戻す', () => { range = null; changed(); }),
+    el('div', { class: 'ex2-edge' }, [endField.el, button('ex2EndHere', '終了を今の位置に', () => hereRange('end'))])
+  ])
+]);
+
+const nameInput = el('input', { id: 'ex2Name', type: 'text', maxLength: 80, autocomplete: 'off', spellcheck: false });
+nameInput.addEventListener('input', () => { typedName = nameInput.value; });
+nameInput.addEventListener('change', () => { if (!nameInput.value.trim()) typedName = null; draw(); });
+nameInput.addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter') nameInput.blur(); });
+const nameExt = el('span', { id: 'ex2Ext', class: 'muted' });
+const nameBox = el('label', { class: 'ex2-field' }, [el('span', { text: 'ファイル名' }), el('span', { class: 'ex2-name' }, [nameInput, nameExt])]);
+const extOf = (/** @type {string} */ k) => (k === 'video' ? settings.container : k === 'image' ? (settings.imageFormat === 'png' ? 'png' : 'jpg') : k === 'gif' ? 'gif' : settings.audioFile);
+/** 今のプロジェクト名、または自分で入れた名前（拡張子なし）。 */
+const baseName = () => safeFileName(typedName ?? edit()?.session.project.name);
 
 const videoBox = el('div', { id: 'ex2VideoBox' }, [
-  el('h3', { text: 'よく使う設定' }), el('div', { class: 'ex2-row ex2-presets', id: 'ex2Presets' }, presetButtons),
-  el('h3', { text: '映像' }), field('size', 'ex2Size', '大きさ'), customBox, field('rate', 'ex2Rate', 'コマの速さ'), line('ex2RateNote'),
-  field('quality', 'ex2Quality', '画質'), field('codec', 'ex2Codec', 'コーデック'), field('container', 'ex2Container', '形式')
+  el('h3', { text: 'プリセット' }), el('div', { class: 'ex2-row ex2-presets', id: 'ex2Presets' }, presetButtons),
+  el('h3', { text: '映像' }), field('size', 'ex2Size', '解像度'), customBox, field('rate', 'ex2Rate', 'フレームレート'), line('ex2RateNote'),
+  field('quality', 'ex2Quality', '動画品質'), field('codec', 'ex2Codec', 'コーデック'), field('container', 'ex2Container', '形式')
 ]);
-const imageBox = el('div', { id: 'ex2ImageOptions' }, [el('p', { id: 'ex2ImageWhere', class: 'state' }), field('imageFormat', 'ex2ImageFormat', '形式'), field('imageSize', 'ex2ImageSize', '大きさ'), field('imageAlpha', 'ex2ImageAlpha', '透明部分')]);
-const gifBox = el('div', { id: 'ex2GifBox' }, [field('gifSide', 'ex2GifSide', '解像度'), field('gifRate', 'ex2GifRate', 'フレームレート'), el('p', { class: 'muted', text: '音は入りません。色は 1 コマ 255 色までです。' })]);
+const imageBox = el('div', { id: 'ex2ImageOptions' }, [el('p', { id: 'ex2ImageWhere', class: 'state' }), field('imageFormat', 'ex2ImageFormat', '形式'), field('imageSize', 'ex2ImageSize', '解像度'), field('imageAlpha', 'ex2ImageAlpha', '透明部分')]);
+const gifBox = el('div', { id: 'ex2GifBox' }, [field('gifSide', 'ex2GifSide', '解像度'), field('gifRate', 'ex2GifRate', 'フレームレート'), el('p', { class: 'muted', text: '音声は入りません。色は 1 フレーム 255 色までです。' })]);
 const audioFileBox = el('div', { id: 'ex2AudioFileBox' }, [field('audioFile', 'ex2AudioFile', '形式')]);
 const bitrateField = field('audioBitrate', 'ex2AudioBitrate', 'ビットレート');
-const audioBox = el('div', { id: 'ex2AudioBox' }, [el('h3', { text: '音' }), field('channels', 'ex2Channels', 'ステレオ／モノラル'), field('sampleRate', 'ex2SampleRate', 'サンプルレート'), bitrateField]);
+const audioBox = el('div', { id: 'ex2AudioBox' }, [el('h3', { text: '音声' }), field('channels', 'ex2Channels', 'チャンネル'), field('sampleRate', 'ex2SampleRate', 'サンプルレート'), bitrateField]);
 
 const startButton = button('ex2Go', '書き出しを始める', () => { void start(); }, 'btn main');
 const body = el('div', { id: 'ex2Body', hidden: true }, [
-  videoBox, imageBox, audioFileBox, gifBox, rangeBox, audioBox,
+  nameBox, videoBox, imageBox, audioFileBox, gifBox, audioBox,
   button('ex2Reset', '標準に戻す', () => { settings = { ...DEFAULTS }; remember(); changed(); }),
+  el('p', { class: 'muted', text: '書き出している間は、画面をロックせず、ほかのアプリに移らないでください（止まることがあります）。' })
+]);
+const footer = el('div', { id: 'ex2Footer', class: 'ex2-footer' }, [
   line('ex2Plan', 'state'),
-  el('p', { class: 'muted', text: '書き出している間は、画面をロックせず、ほかのアプリに移らないでください（止まることがあります）。' }),
-  el('p', { id: 'ex2Replace', class: 'warn', text: '前に書き出した動画・音は消えます。要るときは、先にダウンロードしてください。' }),
+  el('p', { id: 'ex2Replace', class: 'warn', text: '前に書き出した動画・音声は消えます。要るときは、先にダウンロードしてください。' }),
   el('p', { id: 'ex2Color', class: 'warn', text: '色の情報が無い動画があります。今の画面で見えている色のまま書き出します。よければ、もう一度押してください。' }),
   el('p', { id: 'ex2Reason', class: 'warn' }), startButton
 ]);
@@ -172,14 +224,64 @@ function resultBox(prefix, get, drop) {
 }
 const fileBox = resultBox('ex2File', () => fileResult, () => { fileResult = null; });
 const imageResultBox = resultBox('ex2Image', () => imageResult, () => { imageResult = null; });
+const results = el('div', { id: 'ex2Results' }, [fileBox.el, imageResultBox.el,
+  el('p', { id: 'ex2Keep', class: 'muted', text: 'ダウンロードすると「ファイル」アプリのダウンロードに入ります。ダウンロードするまで、このページを閉じないでください。' })]);
 section.append(
-  el('p', { class: 'muted', text: 'この端末の中だけで作ります。元の素材と編集は変わりません。' }),
   el('p', { id: 'ex2Empty', class: 'warn', text: '書き出せる編集がありません。' }),
   el('div', { class: 'ex2-row', id: 'ex2Kinds', role: 'group', ariaLabel: '書き出すもの' }, kindButtons),
-  body, fileBox.el, imageResultBox.el,
-  el('p', { class: 'muted', text: 'ダウンロードすると「ファイル」アプリのダウンロードに入ります。ダウンロードするまで、このページを閉じないでください。' }),
-  el('p', { id: 'ex2Status', class: 'state', role: 'status', ariaLive: 'polite' })
+  body, footer,
+  el('p', { id: 'ex2Status', class: 'state', role: 'status', ariaLive: 'polite' }),
+  results,
+  el('p', { class: 'muted', text: 'この端末の中だけで作ります。元の素材と編集は変わりません。' })
 );
+
+// ---- 全画面の枠 ----
+const stageSlot = el('div', { id: 'ex2Stage', class: 'ex2-stage' });
+const screen = el('div', { id: 'ex2Screen', class: 'ex2-screen ui2', role: 'dialog', ariaLabel: 'エクスポート', hidden: true }, [
+  el('header', { class: 'ex2-head' }, [button('ex2Close', '閉じる', () => closeScreen()), el('h2', { text: 'エクスポート' })]),
+  el('div', { class: 'ex2-left' }, [stageSlot, rangeBox]),
+  el('div', { class: 'ex2-right' }, [section])
+]);
+document.body.append(screen);
+
+const preview = () => /** @type {any} */ (document.querySelector('.ui2-preview'));
+/** 開いている間、触れないようにした物 @type {any[]} */ let shut = [];
+/** 編集の画面のプレビューを、左の場所にぴったり重ねる。 */
+function placePreview() {
+  if (!opened) return;
+  const r = stageSlot.getBoundingClientRect(), p = preview();
+  Object.assign(p.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+}
+new ResizeObserver(placePreview).observe(stageSlot);
+window.addEventListener('resize', placePreview);
+function openScreen() {
+  if (opened || !edit()) return;
+  opened = true; screen.hidden = false; status = ''; colorAsked = false;
+  document.body.classList.add('ex2-open');
+  if (page().isPlaying()) $('playBtn').click();
+  // 後ろの編集の画面には、触れない・キーも届かない。プレビューは見るだけ
+  const work = $('work'), center = work.querySelector('.ui2-center');
+  shut = [...work.children].filter(e => e !== center).concat([...center.children]).filter(e => !(/** @type {any} */ (e).inert));
+  for (const e of shut) e.inert = true;
+  placePreview(); draw();
+}
+function closeScreen() {
+  if (!opened || work) return;
+  if (page().isPlaying()) $('playBtn').click();
+  opened = false; screen.hidden = true; drag = null;
+  document.body.classList.remove('ex2-open');
+  for (const e of shut) e.inert = false;
+  shut = [];
+  Object.assign(preview().style, { left: '', top: '', width: '', height: '' });
+}
+const page = () => /** @type {any} */ (window).__editorPage;
+$('ui2Export').addEventListener('click', openScreen);
+// 開いている間は、編集のキー（削除・再生など）を働かせない
+for (const type of ['keydown', 'keyup']) window.addEventListener(type, e => {
+  if (!opened) return;
+  if (type === 'keydown' && /** @type {KeyboardEvent} */ (e).key === 'Escape') closeScreen();
+  e.stopImmediatePropagation(); // ボタンや欄の、ブラウザー本来の動きはそのまま
+}, true);
 
 // ---- 全面の表示（書き出し中） ----
 const overlay = el('dialog', { id: 'ex2Overlay', class: 'ex2-overlay' }, [el('div', { class: 'ex2-card' }, [
@@ -219,6 +321,77 @@ function setRange(start, end) {
 /** @param {'start'|'end'} edge 「終了」は、今のコマまで入れる */
 function hereRange(edge) { const f = frameNow(); if (edge === 'start') setRange(f, null); else setRange(null, f + 1); }
 
+/** プレビューと再生位置を、そのコマへ。 @param {number} frame */
+function seek(frame) {
+  const e = edit();
+  if (!e || !plan) return;
+  if (page().isPlaying()) $('playBtn').click();
+  host().seek(e.session.clampFrame(frame));
+}
+/** 範囲だけを再生する（範囲の外にいれば、開始から）。 */
+function playRange() {
+  if (!plan || !edit()) return;
+  if (!page().isPlaying()) {
+    const f = frameNow(), a = range?.startFrame ?? 0, b = range?.endFrame ?? editFrameCount(plan.playlist);
+    if (f < a || f >= b - 1) host().seek(a);
+  }
+  $('playBtn').click();
+}
+/** 帯の上の指の位置 → コマの境目（0〜全体）。 @param {number} x @param {number} count */
+const frameAt = (x, count) => { const r = track.getBoundingClientRect(); return Math.max(0, Math.min(count, Math.round((x - r.left) / Math.max(1, r.width) * count))); };
+/** 端を指の位置へ（逆にはならない）。 @param {PointerEvent} ev */
+function moveDrag(ev) {
+  if (!drag || !plan || ev.pointerId !== drag.id) return;
+  const count = editFrameCount(plan.playlist), f = frameAt(ev.clientX, count), a = range?.startFrame ?? 0, b = range?.endFrame ?? count;
+  drag.frame = drag.edge === 'start' ? Math.min(f, b - 1) : drag.edge === 'end' ? Math.max(f, a + 1) : Math.min(f, count - 1);
+  host().seek(drag.edge === 'end' ? drag.frame - 1 : drag.frame); // 終了は、入る最後のコマの絵を見せる
+  drawTrack();
+}
+track.addEventListener('pointerdown', (/** @type {PointerEvent} */ ev) => {
+  if (!plan || drag || ev.button > 0) return;
+  ev.preventDefault();
+  if (page().isPlaying()) $('playBtn').click();
+  const edge = ev.target === startHandle ? 'start' : ev.target === endHandle ? 'end' : 'seek';
+  drag = { edge: kind === 'image' ? 'seek' : edge, frame: 0, id: ev.pointerId };
+  try { track.setPointerCapture(ev.pointerId); } catch (_) { /* つかめなくても動く */ }
+  moveDrag(ev);
+});
+track.addEventListener('pointermove', moveDrag);
+for (const type of ['pointerup', 'pointercancel']) track.addEventListener(type, (/** @type {PointerEvent} */ ev) => {
+  if (!drag || ev.pointerId !== drag.id) return;
+  const { edge, frame } = drag;
+  drag = null;
+  if (type === 'pointerup' && edge === 'start') setRange(frame, null); else if (type === 'pointerup' && edge === 'end') setRange(null, frame); else draw();
+});
+const percent = (/** @type {number} */ f, /** @type {number} */ count) => (count ? f / count * 100 : 0) + '%';
+function drawTrack() {
+  if (!plan) return;
+  const count = editFrameCount(plan.playlist), rate = plan.playlist.frameRate, ranged = kind !== 'image';
+  let a = range?.startFrame ?? 0, b = range?.endFrame ?? count;
+  if (drag?.edge === 'start') a = drag.frame;
+  if (drag?.edge === 'end') b = drag.frame;
+  const mark = serialOf(plan) + '';
+  if (clipMarks.dataset.plan !== mark) { // 場面の境目
+    clipMarks.dataset.plan = mark;
+    clipMarks.replaceChildren(...plan.playlist.clips.map((/** @type {any} */ c) => {
+      const d = el('i'); d.style.left = c.timelineStartUs / plan.playlist.durationUs * 100 + '%'; d.style.width = (c.timelineEndUs - c.timelineStartUs) / plan.playlist.durationUs * 100 + '%'; return d;
+    }));
+  }
+  show(selection, ranged); show(startHandle, ranged); show(endHandle, ranged);
+  selection.style.left = percent(a, count); selection.style.width = percent(b - a, count);
+  startHandle.style.left = percent(a, count); endHandle.style.left = percent(b, count);
+  startHandle.setAttribute('aria-valuetext', timeCode(a, rate)); endHandle.setAttribute('aria-valuetext', timeCode(b, rate));
+  playhead.style.left = percent(frameNow(), count);
+  for (const [f, v] of /** @type {const} */ ([[startField, a], [endField, b]])) {
+    if (document.activeElement !== f.input || !f.input.dataset.typed) { const t = timeCode(v, rate); if (f.input.value !== t) f.input.value = t; }
+  }
+  setText($('ex2Now'), timeCode(frameNow(), rate) + ' / ' + timeCode(count, rate));
+  setText(playButton, page().isPlaying() ? '停止' : '再生');
+  show($('ex2RangeText'), ranged); show(rangeBox.lastElementChild, ranged);
+  setText($('ex2RangeText'), (a === 0 && b === count ? '全体を書き出します' : '範囲の長さ ' + timeCode(b - a, rate)) + '（' + (b - a) + ' フレーム）');
+  $('ex2RangeAll').disabled = !range;
+}
+
 // ---- 始める前の確かめ ----
 /** 今の編集の写し。作れないとき（まだ扱えない作り）は null と理由。 */
 function refreshPlan() {
@@ -243,7 +416,7 @@ const gifSettings = () => ({ side: settings.gifSide, fps: settings.gifRate, rang
 const imageSettings = () => ({ size: settings.imageSize, width: settings.width, height: settings.height });
 /** 今の設定で、始められるかを確かめる（確かめた内容が変わったときだけ）。 */
 function runCheck() {
-  if (!plan || !kind) { check = null; return; }
+  if (!plan || !opened) { check = null; return; }
   const testing = host().getTesting(), playlist = plan.playlist, frame = kind === 'image' ? frameNow() : 0;
   if (kind === 'gif') {
     const key = JSON.stringify([kind, gifSettings(), serialOf(plan)]);
@@ -278,12 +451,12 @@ const reason = code => (kind === 'video' || kind === 'gif' ? exportMessage(code)
 function planLine() {
   if (!plan || !check || !check.done || check.code) return check && !check.done ? '確かめています…' : '';
   const job = check.job;
-  if (kind === 'gif') return job.width + '×' + job.height + ' の GIF（' + job.picks.length + ' コマ）を作ります。' + (keepsAlpha(plan.playlist) ? '透明の背景は透明のままです。' : '');
+  if (kind === 'gif') return job.width + '×' + job.height + ' の GIF（' + job.picks.length + ' フレーム）を作ります。' + (keepsAlpha(plan.playlist) ? '透明の背景は透明のままです。' : '');
   if (kind === 'image') return job.output.width + '×' + job.output.height + ' の ' + (settings.imageFormat === 'png' ? 'PNG' : 'JPEG') + ' を作ります。';
   const length = '長さ ' + durationText(spanOf(job).durationUs / 1e6);
-  if (kind === 'audio') return length + '・大きさの見込み 約 ' + sizeText(/** @type {number} */ (check.bytes));
+  if (kind === 'audio') return length + '・ファイルサイズの目安 約 ' + sizeText(/** @type {number} */ (check.bytes));
   const { width, height, frameRate: r } = job.output;
-  return width + '×' + height + '・' + Math.round(r.num / r.den * 100) / 100 + ' コマ/秒・' + length + '・大きさの見込み 約 ' + sizeText(estimateBytes(job));
+  return width + '×' + height + '・' + Math.round(r.num / r.den * 100) / 100 + ' fps・' + length + '・ファイルサイズの目安 約 ' + sizeText(estimateBytes(job));
 }
 
 // ---- 表示 ----
@@ -294,11 +467,14 @@ function draw() {
   setText($('ex2Empty'), planError || '書き出せる編集がありません。');
   show($('ex2Kinds'), !!plan);
   for (const [i, k] of ['video', 'image', 'audio', 'gif'].entries()) kindButtons[i].setAttribute('aria-pressed', String(kind === k));
-  show(body, !!plan && !!kind);
-  if (plan && kind) {
-    const playlist = plan.playlist, count = editFrameCount(playlist), rate = playlist.frameRate;
+  show(body, !!plan); show(rangeBox, !!plan); show(footer, !!plan);
+  if (plan) {
+    if (nameMark !== (e?.mark ?? null)) { nameMark = e?.mark ?? null; typedName = null; }
+    if (document.activeElement !== nameInput) { const n = typedName === null ? baseName() : typedName; if (nameInput.value !== n) nameInput.value = n; }
+    setText(nameExt, '.' + extOf(kind));
+    const playlist = plan.playlist, rate = playlist.frameRate;
     show(videoBox, kind === 'video'); show(imageBox, kind === 'image'); show(audioFileBox, kind === 'audio'); show(gifBox, kind === 'gif');
-    show(rangeBox, kind !== 'image'); show(audioBox, kind === 'video' || kind === 'audio'); show($('ex2Reset'), true);
+    show(audioBox, kind === 'video' || kind === 'audio'); show($('ex2Reset'), true);
     if (kind === 'gif') {
       fill('gifSide', [{ value: String(GIF_SIDES.small), label: '小' }, { value: String(GIF_SIDES.medium), label: '中' }, { value: String(GIF_SIDES.large), label: '大' }]);
       fill('gifRate', GIF_RATES.map(r => ({ value: String(r), label: String(r) })));
@@ -312,7 +488,7 @@ function draw() {
       fill('rate', rateItems(playlist));
       const note = rateNote(/** @type {any} */ (settings), rate);
       show($('ex2RateNote'), !!note); setText($('ex2RateNote'), note);
-      fill('quality', [{ value: 'light', label: '軽い' }, { value: 'standard', label: '標準' }, { value: 'high', label: '高い' }, { value: 'best', label: '最高' }]);
+      fill('quality', [{ value: 'light', label: '低め' }, { value: 'standard', label: '標準' }, { value: 'high', label: '高め' }, { value: 'best', label: '最高' }]);
       fill('codec', codecItems(hevc));
       fill('container', [{ value: 'mp4', label: 'MP4' }, { value: 'mov', label: 'MOV' }]);
       for (const [i, p] of PRESETS.entries()) presetButtons[i].setAttribute('aria-pressed', String(JSON.stringify(presetSettings(p.values, settings)) === JSON.stringify(settings)));
@@ -327,25 +503,16 @@ function draw() {
       show(selects.imageAlpha.parentElement, transparent);
       fill('imageAlpha', [{ value: 'keep', label: 'アルファ維持' }, { value: 'black', label: '黒で合成' }]);
       widthSlider.set(settings.width); heightSlider.set(settings.height);
-      setText($('ex2ImageWhere'), '今の位置の絵（' + timeCode(frameNow(), rate) + '）を画像にします。');
+      setText($('ex2ImageWhere'), '今の位置（' + timeCode(frameNow(), rate) + '）を画像にします。');
     }
     if (kind === 'audio') fill('audioFile', [{ value: 'm4a', label: 'm4a（AAC）' }, { value: 'wav', label: 'wav（圧縮なし）' }]);
-    if (kind === 'gif') {
-      const a = range ? range.startFrame : 0, b = range ? range.endFrame : count;
-      startSlider.set(a, { min: 0, max: count - 1 }); endSlider.set(b, { min: 1, max: count });
-      setText($('ex2RangeText'), (range ? '範囲: ' : '全体: ') + timeCode(a, rate) + ' 〜 ' + timeCode(b, rate) + '（' + (b - a) + ' コマ）');
-      $('ex2RangeAll').disabled = !range;
-    }
     if (kind === 'video' || kind === 'audio') {
       fill('channels', [{ value: '2', label: 'ステレオ' }, { value: '1', label: 'モノラル' }]);
       fill('sampleRate', [{ value: '48000', label: '48 kHz' }, { value: '44100', label: '44.1 kHz' }]);
       fill('audioBitrate', CHOICES_NEXT.audioBitrate.map(b => ({ value: String(b), label: b / 1000 + ' kbps' })));
       show(bitrateField, !(kind === 'audio' && settings.audioFile === 'wav'));
-      const a = range ? range.startFrame : 0, b = range ? range.endFrame : count;
-      startSlider.set(a, { min: 0, max: count - 1 }); endSlider.set(b, { min: 1, max: count });
-      setText($('ex2RangeText'), (range ? '範囲: ' : '全体: ') + timeCode(a, rate) + ' 〜 ' + timeCode(b, rate) + '（' + (b - a) + ' コマ）');
-      $('ex2RangeAll').disabled = !range;
     }
+    drawTrack();
   }
   runCheck();
   setText($('ex2Plan'), planLine());
@@ -360,7 +527,9 @@ function draw() {
     setText(box.text, r.text + (r.changed ? CHANGED_NOTE.replace('この動画', 'このファイル') : ''));
     setText(box.remove, r.askDelete ? 'ダウンロードせずに消す' : '消す');
   }
+  show($('ex2Keep'), !!fileResult || !!imageResult);
   setText($('ex2Status'), status);
+  $('ex2Close').disabled = !!work;
   drawWork();
 }
 /** 何かを選び直した。色の確認は、初めから。 */
@@ -375,7 +544,7 @@ async function start() {
   const what = kind, job = check.job, asked = colorAsked, { playlist, project } = plan, frame = frameNow(), h = host();
   const used = { video: videoSettings(), image: imageSettings(), gif: gifSettings() }, alpha = settings.imageAlpha === 'keep', imageFormat = /** @type {'jpeg'|'png'} */ (settings.imageFormat), audioFile = /** @type {'m4a'|'wav'} */ (settings.audioFile);
   const abort = new AbortController();
-  const w = /** @type {NonNullable<typeof work>} */ ({ title: what === 'video' ? '動画を書き出しています' : what === 'audio' ? '音を書き出しています' : what === 'gif' ? 'GIF を作っています' : '画像を作っています', percent: 0, main: '準備しています…', sub: '', stalled: false, stopping: false, cancel: () => abort.abort() });
+  const w = /** @type {NonNullable<typeof work>} */ ({ title: what === 'video' ? '動画を書き出しています' : what === 'audio' ? '音声を書き出しています' : what === 'gif' ? 'GIF を作っています' : '画像を作っています', percent: 0, main: '準備しています…', sub: '', stalled: false, stopping: false, cancel: () => abort.abort() });
   work = w; status = ''; colorAsked = false;
   draw();
   let ran = false;
@@ -390,7 +559,7 @@ async function start() {
         const r = await exportStill({ playlist, frame, format: imageFormat, settings: used.image, alpha, createOpener, texts: h.getTexts(), signal: abort.signal });
         if (!r.ok) { status = reason(r.code); return; }
         drop(imageResult);
-        imageResult = { blob: r.blob, name: exportFileName(new Date(), imageFormat), url: null, downloaded: false, askDelete: false, made: JSON.stringify(playlist), changed: false,
+        imageResult = { blob: r.blob, ext: imageFormat === 'png' ? 'png' : 'jpg', url: null, downloaded: false, askDelete: false, made: JSON.stringify(playlist), changed: false,
           text: '画像ができました（' + r.width + '×' + r.height + '・' + (imageFormat === 'png' ? 'PNG' : 'JPEG') + '・' + sizeText(r.blob.size) + '）。' };
         return;
       }
@@ -399,8 +568,8 @@ async function start() {
           onProgress: (done, total) => { if (work !== w) return; const percent = Math.min(99, Math.floor(done / total * 100)); Object.assign(w, { percent, main: percent + ' %', sub: '' }); drawWork(); } });
         if (!r.ok) { status = reason(r.code); return; }
         drop(imageResult);
-        imageResult = { blob: r.blob, name: exportFileName(new Date(), 'gif'), url: null, downloaded: false, askDelete: false, made: JSON.stringify(playlist), changed: false,
-          text: 'GIF ができました（' + r.width + '×' + r.height + '・' + r.frames + ' コマ・' + sizeText(r.blob.size) + '）。' };
+        imageResult = { blob: r.blob, ext: 'gif', url: null, downloaded: false, askDelete: false, made: JSON.stringify(playlist), changed: false,
+          text: 'GIF ができました（' + r.width + '×' + r.height + '・' + r.frames + ' フレーム・' + sizeText(r.blob.size) + '）。' };
         return;
       }
       drop(fileResult); fileResult = null; // 始めると、前の出力は消える
@@ -421,8 +590,8 @@ async function start() {
       if (!r.ok) { status = reason(r.code); return; }
       const container = what === 'video' ? job.output.container : audioFile;
       fileResult = { kind: what, output: r.output, url: null, downloaded: false, askDelete: false, made: JSON.stringify(playlist), changed: false,
-        name: what === 'video' ? videoFileName(new Date(), container) : exportFileName(new Date(), audioFile),
-        text: (what === 'video' ? '動画ができました（' : '音のファイル（' + audioFile + '）ができました（') + durationText(r.stats.durationUs / 1e6) + '・' + sizeText(r.stats.bytes) + '）。' + (what === 'video' && r.stats.clamped > 0 && playlist.audio ? CLIPPED_NOTE : '') };
+        ext: container,
+        text: (what === 'video' ? '動画ができました（' : '音声ファイル（' + audioFile + '）ができました（') + durationText(r.stats.durationUs / 1e6) + '・' + sizeText(r.stats.bytes) + '）。' + (what === 'video' && r.stats.clamped > 0 && playlist.audio ? CLIPPED_NOTE : '') };
     });
     if (!ran) status = $('message').textContent || '今は書き出せません。少し待ってから、もう一度押してください。';
   } catch (err) {
@@ -431,6 +600,7 @@ async function start() {
     work = null;
     check = null; planProject = undefined; // 置き場の中身と空きが変わったので、確かめ直す
     draw();
+    if (ran) results.scrollIntoView({ block: 'nearest' });
   }
 }
 /** @param {any} r */
@@ -439,10 +609,11 @@ async function save(r) {
   if (r.output && !await r.output.exists()) { if (fileResult === r) { drop(r); fileResult = null; status = '出来たファイルは、ほかの画面が消しました。もう一度書き出してください。'; draw(); } return; }
   if (r !== fileResult && r !== imageResult) return;
   if (!r.url) r.url = URL.createObjectURL(r.output ? r.output.blob : r.blob);
-  const a = document.createElement('a'); a.href = r.url; a.download = r.name; document.body.append(a); a.click(); a.remove();
+  const name = baseName() + '.' + r.ext; // ファイル名は、ダウンロードするときの欄の値（作ったあとでも変えられる）
+  const a = document.createElement('a'); a.href = r.url; a.download = name; document.body.append(a); a.click(); a.remove();
   r.downloaded = true; r.askDelete = false;
   if (r.kind === 'video') host().log.downloaded();
-  status = '「ファイル」アプリのダウンロードに入ります（' + r.name + '）。終わってから「消す」を押してください。';
+  status = '「ファイル」アプリのダウンロードに入ります（' + name + '）。終わってから「消す」を押してください。';
   draw();
 }
 /** @param {any} r @param {() => void} forget */
@@ -459,13 +630,16 @@ async function discard(r, forget) {
 // 数字の欄から抜けずに、ほかのボタンを押したら、先に入れる
 document.addEventListener('click', e => { if (e.target instanceof Element && e.target.closest('button, a')) for (const s of sliders) s.commit(); }, true);
 window.addEventListener('pagehide', e => { if (!e.persisted && work) work.cancel(); });
-// 欄を開いている間だけ、位置と編集の変化を追う
+// 開いている間だけ、位置と編集の変化を追う
 let seen = '';
 function tick() {
   requestAnimationFrame(tick);
-  if ($('below').dataset.view !== 'export') { seen = ''; return; }
-  if (!host() || !(/** @type {any} */ (window).__editorPage)) return;
-  const e = edit(), key = [!!e, e && frameNow(), e && serialOf(e.session.project), kind, !!work].join('|');
-  if (key !== seen) { seen = key; draw(); }
+  if (!opened) { seen = ''; return; }
+  if (!host() || !page()) return;
+  const e = edit();
+  // 範囲の終わりまで再生したら止める
+  if (e && plan && range && page().isPlaying() && !work && frameNow() >= range.endFrame - 1) $('playBtn').click();
+  const key = [!!e, e && frameNow(), e && serialOf(e.session.project), e && e.session.project.name, kind, !!work, page().isPlaying()].join('|');
+  if (key !== seen) { seen = key; draw(); placePreview(); }
 }
 tick();

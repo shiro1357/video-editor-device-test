@@ -5,7 +5,7 @@
 import { frameToUs } from '../edit-core/index.js';
 import { frameAtOrAfter } from '../editor/frames.js';
 import { createPointerForwarder } from '../editor/pointer-forward.js';
-import { frameToX, usToFramePos } from '../editor/strip-math.js';
+import { exceedsTap, frameToX, usToFramePos } from '../editor/strip-math.js';
 import { planTextMove, planTextTrim } from '../editor/text-plan.js';
 import { createTextStrip } from '../editor/text-strip.js';
 import { voiceLanes } from '../editor/voice-strip.js';
@@ -65,7 +65,9 @@ const mainRow = make('div', 'tl-row tl-row-main');
 mainRow.dataset.kind = 'main';
 const mainHead = make('div', 'tl-head'), joins = make('div', 'tl-joins');
 body.insertBefore(rowsBox, stripRow);
-rowsBox.append(addTop.row, mainRow, addBottom.row);
+// 「＋」の段の外側に、何も置かない段を 1 つずつ空ける
+const spaceTop = make('div', 'tl-space'), spaceBottom = make('div', 'tl-space');
+rowsBox.append(spaceTop, addTop.row, mainRow, addBottom.row, spaceBottom);
 mainRow.append(stripRow, joins, mainHead);
 body.insertBefore(corner, body.firstChild);
 
@@ -347,22 +349,54 @@ function disposeLanes() {
 }
 
 // ---- タイムラインの空いた所（上の帯・左の角と段の見出し・「＋」の段・キーフレームの行・下の余白）: 横に引くと送る。「＋」は押すと段を足す ----
+/** 押したときにタイムラインが流れていた（止めるためのタップでは、選びを外さない） */
+let wasMoving = false;
+/** 何もない所をタップしたら、選んでいる物を外す。 */
+function deselect() {
+  const s = edit()?.session;
+  if (!s || !(s.selectedId || movable())) return;
+  if (!hooks().select('scene', null)) return;
+  videoSel = null;
+  hooks().redraw();
+}
 const emptyForwarder = createPointerForwarder({
   send: (type, p) => edit()?.bridge.send(type, p),
   onTap(x, y) {
-    const b = /** @type {HTMLButtonElement|null|undefined} */ (document.elementFromPoint(x, y)?.closest('.tl-add-btn'));
-    if (b && !b.disabled) void v5().apply('addLane', { side: b.id === 'tlAddBtn' ? 'above' : 'below' });
+    const at = document.elementFromPoint(x, y);
+    const b = /** @type {HTMLButtonElement|null|undefined} */ (at?.closest('.tl-add-btn'));
+    if (b) { if (!b.disabled) void v5().apply('addLane', { side: b.id === 'tlAddBtn' ? 'above' : 'below' }); return; }
+    if (!wasMoving && !at?.closest('.kf-lane')) deselect();
   }
 });
 timelineBox.addEventListener('pointerdown', ev => {
   const t = /** @type {Element} */ (ev.target);
   if (!edit() || (ev.pointerType === 'mouse' && ev.button !== 0) || (t.closest('button, .kf-point, .kf-seg') && !t.closest('.tl-add-btn'))) return;
-  if (!(t === body || t === rowsBox || t.closest('.ui2-tl-top, .tl-corner, .tl-head, .tl-add, .kf-lane'))) return;
+  if (!(t === body || t === rowsBox || t.classList.contains('tl-row') || t.closest('.ui2-tl-top, .tl-corner, .tl-head, .tl-add, .tl-space, .kf-lane'))) return;
+  wasMoving = !!edit().bridge.isInteracting();
   ev.preventDefault();
   try { timelineBox.setPointerCapture(ev.pointerId); } catch (_) { /* なくても動く */ }
   emptyForwarder.down(ev);
 });
 for (const n of /** @type {const} */ (['move', 'up', 'cancel'])) timelineBox.addEventListener('pointer' + n, (/** @type {any} */ ev) => emptyForwarder[n](ev));
+
+// 目盛り（タイムラインの枠の中）のタップでも外す。本物の指の操作だけを見る（帯から送り直した操作は、isTrusted が false）
+let rulerDown = /** @type {null|{id: number, x: number, y: number}} */ (null);
+function watchRuler() {
+  const d = frameEl.contentDocument, canvas = d?.getElementById('t');
+  if (!d || !canvas || canvas.dataset.tap) return;
+  canvas.dataset.tap = '1';
+  d.addEventListener('pointerdown', ev => {
+    if (!ev.isTrusted) return;
+    rulerDown = rulerDown || !edit() || edit().bridge.isInteracting() ? null : { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+  }, true); // 本体が受け取る前に、流れていたかを見る
+  d.addEventListener('pointerup', ev => {
+    const p = rulerDown;
+    if (!ev.isTrusted || !p || ev.pointerId !== p.id) return;
+    rulerDown = null;
+    if (!exceedsTap(ev.clientX - p.x, ev.clientY - p.y)) deselect();
+  }, true);
+  d.addEventListener('pointercancel', ev => { if (ev.isTrusted) rulerDown = null; }, true);
+}
 
 // ---- 段の見出し ----
 /** @param {any} head @param {string} name @param {{key: string, label: string, d: string, on: boolean, off?: string, act: () => void}[]} buttons */
@@ -517,6 +551,13 @@ const wholeWave = createWholeWave({
   edit, onChange: () => { waveDrawn = ''; },
   busy: () => { const e = edit(); return !e || /** @type {any} */ (window).__editorPage.isPlaying() || !/** @type {any} */ (window).__editorPage.idle() || e.bridge.isInteracting(); }
 });
+/** ドラッグで置く前の見積もりで、新しく置く分の範囲（色を変えて見せる） @type {{startUs: number, endUs: number}|null} */
+let waveRange = null;
+/** @type {any} */ (window).__ui2Wave = {
+  /** @param {any} project 置いたとしたときの編集データ。null で今の編集に戻す @param {{startUs: number, endUs: number}|null} [range] */
+  preview(project, range = null) { wholeWave.preview(project); waveRange = range; waveDrawn = ''; },
+  read: () => wholeWave.read()
+};
 /** @param {number} step */
 function pickWave(step) {
   waveType = (waveType + step + WAVE_TYPES.length) % WAVE_TYPES.length;
@@ -532,7 +573,7 @@ function drawWholeWave(width) {
   const e = edit(), data = wholeWave.read(), g = waveCanvas.getContext('2d');
   if (!g || !(width > 0)) return;
   const view = e ? e.bridge.view() : null, scale = Math.min(2, window.devicePixelRatio || 1), height = 21;
-  const key = [width, scale, waveType, view?.pos, view?.pxPerFrame, data.length].join();
+  const key = [width, scale, waveType, view?.pos, view?.pxPerFrame, data.length, waveRange?.startUs, waveRange?.endUs].join();
   if (key === waveDrawn) return;
   waveDrawn = key;
   waveCanvas.width = Math.round(width * scale); waveCanvas.height = height * scale;
@@ -542,6 +583,11 @@ function drawWholeWave(width) {
   const rate = e.session.frameRate, usPerPx = 1e6 * rate.den / rate.num / view.pxPerFrame, startUs = view.pos * 1e6 * rate.den / rate.num - width / 2 * usPerPx;
   if (peakOf !== data) { peakOf = data; peak = 0; for (let i = 0; i < data.length; i++) if (data[i] > peak) peak = data[i]; }
   const full = Math.max(peak, 0.05); // ほぼ無音の動画の雑音は、大きく見せない
+  if (waveRange) {
+    const a = (waveRange.startUs - startUs) / usPerPx, b = (waveRange.endUs - startUs) / usPerPx;
+    g.fillStyle = 'rgba(84, 196, 186, 0.4)';
+    g.fillRect(a, 0, b - a, height);
+  }
   g.fillStyle = 'rgba(214, 218, 224, 0.85)';
   const step = waveType === 2 ? 1 : 3, tops = [];
   for (let x = 0; x < width; x += step) {
@@ -633,6 +679,7 @@ function drawPlayLine(width) {
 // ---- 毎フレーム ----
 let kfSeen = 0;
 function draw() {
+  watchRuler();
   sync();
   const e = edit();
   const strip = $('strip'), left = parseFloat(strip.style.marginLeft) || 0, width = parseFloat(strip.style.width) || 0;

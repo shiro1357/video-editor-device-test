@@ -306,7 +306,7 @@ async function start() {
       const plan = host().getPlan(), e = c.e;
       if (!plan) return;
       const request = buildPrerenderJob(plan.playlist, range);
-      if (!request) { say('このコマの速さの編集では、レンダリングを使えません。'); return; }
+      if (!request) { say('このフレームレートの編集では、レンダリングを使えません。'); return; }
       const bytes = estimateBytes(request);
       if (!await store.room(bytes, c.id)) { say('区間が長すぎます。短くしてからもう一度押してください。'); return; }
       const signature = signatureOf(request.playlist, range);

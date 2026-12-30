@@ -1,7 +1,6 @@
 // 素材の欄（メディア）の見せ方と操作: 小さな絵・プレビューと右下の「追加」・タイムラインへのドラッグ（指・マウス）。
 // 素材を読む・タイムラインへ入れるのは editor/page.js の窓口（__editorV5）だけ。一覧の行は editor/materials-panel.js が作ったものに足す。表示は textContent だけ。
-import { xToFrame, frameToX, usToFramePos } from '../editor/strip-math.js';
-import { frameToUs } from '../edit-core/index.js';
+import * as place from './place-drag.js';
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
 const v5 = () => /** @type {any} */ (window).__editorV5;
@@ -122,22 +121,14 @@ function decorate() {
 }
 
 // ---- ドラッグ ----
-const ghost = make('div', 'ml-ghost'), line = make('div', 'ml-insert');
-ghost.hidden = line.hidden = true;
-document.body.append(ghost, line);
+const ghost = make('div', 'ml-ghost');
+ghost.hidden = true;
+document.body.append(ghost);
 const timeline = () => /** @type {HTMLElement} */ (document.querySelector('.ui2-timeline'));
-/** 指の下の時刻。タイムラインの外なら undefined。編集が無ければ null（末尾＝始める）。 @param {number} x @param {number} y */
-function dropAt(x, y) {
+/** 指の下がタイムラインの上か。 @param {number} x @param {number} y */
+function over(x, y) {
   const r = timeline().getBoundingClientRect();
-  if (x < r.left || x > r.right || y < r.top || y > r.bottom) return undefined;
-  const e = edit();
-  if (!e) return { atUs: null, x: r.left + r.width / 2, rect: r };
-  const s = e.session, strip = $('strip').getBoundingClientRect(), view = { ...e.bridge.view(), width: strip.width };
-  const atUs = Math.max(0, frameToUs(Math.max(0, Math.round(xToFrame(x - strip.left, view))), s.frameRate));
-  // 目印は、入る境目（近い方）に出す
-  const next = s.clips.find((/** @type {any} */ c) => atUs < (c.timelineStartUs + c.timelineEndUs) / 2);
-  const edge = next ? next.timelineStartUs : s.durationUs;
-  return { atUs: /** @type {number|null} */ (atUs), x: Math.max(r.left, Math.min(r.right, strip.left + frameToX(usToFramePos(edge, s.frameRate), view))), rect: r };
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 }
 /** @param {any} tile @param {string} id */
 function drag(tile, id) {
@@ -147,7 +138,8 @@ function drag(tile, id) {
     if (!d) return;
     clearTimeout(d.hold);
     d = null;
-    ghost.hidden = line.hidden = true;
+    ghost.hidden = true;
+    place.end();
     tile.classList.remove('ml-lifted');
     timeline().classList.remove('ml-over');
   };
@@ -157,15 +149,14 @@ function drag(tile, id) {
     try { tile.setPointerCapture(d.pointerId); } catch (_) { /* なくても動く */ }
     ghost.textContent = tile.getAttribute('aria-label').replace('をプレビュー', '');
     tile.classList.add('ml-lifted');
+    place.begin(id, tile.dataset.kind);
     move(d.x, d.y);
     ghost.hidden = false;
   };
   const move = (/** @type {number} */ x, /** @type {number} */ y) => {
     ghost.style.transform = 'translate(' + (x + 8) + 'px,' + (y - 40) + 'px)';
-    const at = dropAt(x, y);
-    timeline().classList.toggle('ml-over', !!at);
-    line.hidden = !at || at.atUs === null || tile.dataset.kind === 'audio';
-    if (at && !line.hidden) { line.style.transform = 'translate(' + at.x + 'px,' + at.rect.top + 'px)'; line.style.height = at.rect.height + 'px'; }
+    timeline().classList.toggle('ml-over', over(x, y));
+    place.move(x, y);
   };
   tile.addEventListener('pointerdown', (/** @type {any} */ e) => {
     if (e.button !== 0 || d) return;
@@ -184,9 +175,10 @@ function drag(tile, id) {
   tile.addEventListener('contextmenu', (/** @type {any} */ e) => e.preventDefault());
   tile.addEventListener('pointerup', (/** @type {any} */ e) => {
     if (!d || e.pointerId !== d.pointerId) return;
-    const on = d.on, at = on ? dropAt(e.clientX, e.clientY) : undefined;
+    const on = d.on && over(e.clientX, e.clientY);
+    // 編集が無ければ、この素材で始める。あれば、指の下の段・時刻に置く（place.drop は end より先）
+    if (on) { hide(); if (edit()) place.drop(e.clientX, e.clientY); else void v5().addMaterial(id, null); }
     end();
-    if (at) { hide(); void v5().addMaterial(id, at.atUs); }
   });
   tile.addEventListener('pointercancel', end);
   tile.addEventListener('click', () => { if (!dragged) void preview(id); dragged = false; });

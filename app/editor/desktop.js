@@ -46,7 +46,7 @@ export function dropKind(f) {
 /**
  * @param {{document: Document, frameEl: HTMLIFrameElement, timelineReady: Promise<any>, page: any, dragging: () => boolean,
  *   stopPlayback: (snap: boolean) => void, showFrame: (frame: number) => void, refresh: () => void, commitText: () => void,
- *   onFiles: (files: File[]) => void}} o
+ *   onFiles: (files: File[], at?: {x: number, y: number}) => void}} o
  */
 export function createDesktopInput(o) {
   const { document, page } = o;
@@ -117,12 +117,22 @@ export function createDesktopInput(o) {
 
   // ---- ファイルのドロップ（画面のどこでも。ブラウザーがファイルを開かないように、いつも受ける） ----
   const hasFiles = (/** @type {any} */ e) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  /** 落とした所（この画面の座標）。タイムライン（iframe）の中の知らせは、枠の位置を足す。 @param {any} e */
+  const pointOf = e => {
+    const inside = e.currentTarget !== document, r = inside ? o.frameEl.getBoundingClientRect() : null;
+    return { x: e.clientX + (r ? r.left : 0), y: e.clientY + (r ? r.top : 0) };
+  };
+  const place = () => /** @type {any} */ (window).__ui2Place;
   /** @param {any} e */
-  const onOver = e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; };
+  const onOver = e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; const at = pointOf(e); place()?.hover(at.x, at.y); };
+  /** @param {any} e */
+  const onLeave = e => { if (hasFiles(e) && !e.relatedTarget) place()?.leave(); };
   /** @param {any} e */
   const onDrop = e => { if (!hasFiles(e)) return; e.preventDefault(); // タイムラインの上に落としたファイルは iframe の側の物で、そのままでは取り込みが「ファイルでない」と扱う。この画面の File にする
     const files = [...e.dataTransfer.files].map((/** @type {any} */ f) => (f instanceof File ? f : new File([f], f.name, { type: f.type, lastModified: f.lastModified })));
-    if (files.length) o.onFiles(files); };
+    const at = pointOf(e);
+    if (files.length) o.onFiles(files, at);
+    place()?.leave(); };
 
   /** マウスで押したボタン・つまみ・チェックは、フォーカスを残さない（次のスペースが「再生」になるように）。キーで選んだとき・指のときは、そのまま。 @param {any} doc */
   function releaseAfterMouse(doc) {
@@ -141,6 +151,7 @@ export function createDesktopInput(o) {
     doc.addEventListener('keydown', onKey);
     doc.addEventListener('dragover', onOver);
     doc.addEventListener('drop', onDrop);
+    doc.addEventListener('dragleave', onLeave);
     releaseAfterMouse(doc);
   }
   listen(document);

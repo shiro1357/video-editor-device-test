@@ -59,6 +59,8 @@ export function createWholeWave(o) {
   /** @type {Map<string, Source>} */ const sources = new Map();
   let owner = /** @type {any} */ (null), project = /** @type {any} */ (null), playlist = /** @type {any} */ (null);
   let wave = /** @type {Float32Array} */ (new Float32Array(0)), stale = false, working = false, composedAt = 0;
+  /** ドラッグで置く前の見積もり: 置いたとしたときの編集データ */
+  let tried = /** @type {any} */ (null);
   const stop = () => o.busy() || document.hidden;
 
   /** 1 つの素材の音を、続きから調べる。 @param {string} key @param {boolean} audioOnly @param {Source} m */
@@ -117,10 +119,11 @@ export function createWholeWave(o) {
     /** 毎フレーム呼ぶ。返すのは、編集の時刻の大きさ（BIN_US ごと）。 */
     read() {
       const e = o.edit();
-      if (owner !== e) { owner = e; sources.clear(); project = playlist = null; wave = new Float32Array(0); stale = false; }
+      if (owner !== e) { tried = null; owner = e; sources.clear(); project = playlist = null; wave = new Float32Array(0); stale = false; }
       if (!e) return wave;
-      if (project !== e.session.project) {
-        project = e.session.project; stale = true; composedAt = 0;
+      const now = tried || e.session.project;
+      if (project !== now) {
+        project = now; stale = true; composedAt = 0;
         try { playlist = e.session.clips.length ? anyProjectToPlaylist(project, { sourceKeyOf: (/** @type {any} */ a) => a.id }) : null; } catch (_) { playlist = null; }
         if (!playlist) wave = new Float32Array(0);
       }
@@ -133,6 +136,8 @@ export function createWholeWave(o) {
       if (playlist && !working && !stop()) void work();
       return wave;
     },
+    /** 置いたとしたときの波形を出す（null で今の編集に戻す）。 @param {any} p */
+    preview(p) { tried = p; },
     /** まだ調べていない素材がある。試験用。 */
     pending: () => working || stale
   };

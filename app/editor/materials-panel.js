@@ -16,15 +16,15 @@ export function createMaterialsPanel(page, { $, setText, say, refresh, redraw, r
     page.deleting = null;
     /** @param {string} text */
     const only = text => { const li = document.createElement('li'); li.className = 'store-item'; const s = document.createElement('span'); s.className = 'name'; s.textContent = text; li.append(s); box.replaceChildren(li); return li; };
-    if (!opfsSupport().getDirectory) { only('このブラウザーでは保存庫（OPFS）が使えません。'); return; }
+    if (!opfsSupport().getDirectory) { only('このブラウザーでは素材の保存場所（OPFS）が使えません。'); return; }
     let list;
-    try { list = await mediaStore.list(); } catch (_) { only('保存庫の一覧を読めませんでした。'); return; }
+    try { list = await mediaStore.list(); } catch (_) { only('素材一覧を読めませんでした。'); return; }
     // 番号は、動画・音・画像で別々に数える
     const count = { video: 0, audio: 0, image: 0 };
     page.rows = list.map((/** @type {any} */ e) => { const kind = entryKind(e), number = ++count[kind], name = KIND_NAME[kind] + ' ' + number; return { id: e.id, number, kind, name, text: name + '（' + (e.size / 1048576).toFixed(1) + ' MB）', entry: e }; });
     page.picks = page.picks.map(p => page.rows.find(r => r.id === p.id)).filter(r => r !== undefined).map(r => ({ id: r.id, number: r.number }));
     if (!page.rows.length) {
-      const li = only('保存庫に動画がありません。');
+      const li = only('素材一覧に動画がありません。');
       const a = document.createElement('a'); a.href = './media-store-probe.html'; a.textContent = '動画を保存庫に入れるページを開く';
       li.append(a);
     } else {
@@ -106,7 +106,7 @@ export function createMaterialsPanel(page, { $, setText, say, refresh, redraw, r
       try {
         const list = await openPicks(materials);
         if (!list) return;
-        const project = buildInitialProject(list, newId);
+        const project = buildInitialProject(list, newId, page.newName);
         onNewProject(project.projectId);
         await beginOpening();
         const code = await startAsCurrent({ project, materials, list, rateNote: frameRateNote, claimed: c.token });

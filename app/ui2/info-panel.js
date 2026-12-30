@@ -68,7 +68,7 @@ function draw() {
   if (!asset) { fill(rows); return; }
   const v = asset.videoStreams?.[0], turned = /90|270/.test((v || asset).sourceOrientation || '');
   const width = v ? v.width : asset.width, height = v ? v.height : asset.height;
-  if (width) rows.push(['元の大きさ', (turned ? height + '×' + width : width + '×' + height)]);
+  if (width) rows.push(['元の解像度', (turned ? height + '×' + width : width + '×' + height)]);
   if (asset.kind === 'image') { rows.push(['コーデック', asset.mimeType === 'image/png' ? 'PNG' : 'JPEG'], ['音', 'なし']); fill(rows); return; }
   fill([...rows, ['コーデック', '調べています…'], ['音', '調べています…']]);
   const mine = ++serial;

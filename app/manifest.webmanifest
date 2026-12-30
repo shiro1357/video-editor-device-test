@@ -1,6 +1,6 @@
 {
-  "name": "ブラウザ動画編集（開発中）",
-  "short_name": "動画編集",
+  "name": "ShiroCut",
+  "short_name": "ShiroCut",
   "description": "ブラウザー上で動く動画編集アプリ（開発中の版）。",
   "lang": "ja",
   "start_url": "./editor2.html",

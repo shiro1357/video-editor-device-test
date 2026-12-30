@@ -71,7 +71,7 @@ export function createOpenClose(page, { $, setText, say, refresh, redraw, refuse
       root: $('strip'), send: bridge.send, getView: bridge.view,
       getModel: () => model(session),
       planTrim: session.planTrim,
-      onTap: id => { if (screenDrag.isDragging()) { refuse('TOUCHING'); return; } if (!leaveText()) return; say(null); session.tap(id); refresh(); },
+      onTap: id => { if (screenDrag.isDragging()) { refuse('TOUCHING'); return; } if (!leaveText()) return; say(null); session.tap(id); if (id === null) /** @type {any} */ (window).__ui2Tracks?.setVideoSel(null); refresh(); },
       onTrimStart: () => { if (screenDrag.isDragging() || !bridge.halt()) { refuse('TOUCHING'); return false; } stopPlayback(true); say(null); return true; },
       onTrimPreview: p => { page.trimPlan = p; refresh(); },
       onTrim: t => { command((s, frame) => s.trim(t, frame)); },
