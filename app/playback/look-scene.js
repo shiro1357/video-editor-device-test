@@ -20,7 +20,7 @@ import { overlaysAtUs } from './overlay-at.js';
 /** 場面・重ねた写真に、2D では描かない値があるか。 @param {any} c */
 const hasValues = c => !!(c.cover || c.look || c.keyframes || c.animation || c.transitionType || (c.transform && ('opacity' in c.transform || 'anchorX' in c.transform || 'anchorY' in c.transform)));
 /** この再生リストの絵は、GPU の部品で描くか。 @param {any} playlist */
-export const needsGpu = playlist => playlist.fit === 'cover' || !!playlist.belowTextTracks || playlist.clips.some(hasValues) || (playlist.overlays || []).some((/** @type {any} */ o) => !!o.below || hasValues(o));
+export const needsGpu = playlist => !!playlist.compounds || playlist.fit === 'cover' || !!playlist.belowTextTracks || playlist.clips.some(hasValues) || (playlist.overlays || []).some((/** @type {any} */ o) => !!o.below || hasValues(o));
 
 /** 場面の一部だけのモザイク・ぼかし（cover）を、同じ絵にもう一度重ねて描くときのクリップ。見た目・動きは場面と同じで、マスクと効果だけを差し替える。 @param {any} c */
 function coverClip(c) {
@@ -53,6 +53,7 @@ export function motionKey(playlist, atUs, clipIndex, texts) {
     if (clipIndex > 0 && sceneMix(playlist.clips[clipIndex], atUs) !== null) add(playlist.clips[clipIndex - 1]);
   }
   for (const o of overlaysAtUs(playlist.overlays, atUs)) add(o);
+  for (const g of playlist.compounds || []) { const effect = effectTime(g.look, atUs); if (effect) key += JSON.stringify(effect); }
   for (const t of texts) {
     const c = whole(t);
     add(c);
@@ -60,6 +61,49 @@ export function motionKey(playlist, atUs, clipIndex, texts) {
     if (parts.length) key += JSON.stringify(charStates(parts, textLines(c.text)));
   }
   return key;
+}
+
+/** コンパウンド（全体の見せ方があるまとまり）の番号。どれにも入らなければ -1。 @param {any} playlist @param {string} id */
+const compoundIndex = (playlist, id) => (playlist.compounds || []).findIndex((/** @type {any} */ g) => g.ids.includes(id));
+
+/**
+ * 文字を、まとまりの中のものと、ふつうのものに分ける。まとまりの中の文字は、まとまりの絵に入れて描く。
+ * @param {any} playlist @param {readonly any[]} texts
+ * @returns {{rest: readonly any[], groups: {zOrder: number, texts: any[]}[]}} groups の zOrder は、まとまりの番号
+ */
+export function splitCompoundTexts(playlist, texts) {
+  if (!playlist.compounds) return { rest: texts, groups: [] };
+  const rest = [], by = new Map();
+  for (const t of texts) {
+    const i = compoundIndex(playlist, t.id);
+    if (i < 0) rest.push(t); else by.set(i, [...(by.get(i) || []), t]);
+  }
+  return { rest, groups: [...by].map(([zOrder, list]) => ({ zOrder, texts: list })) };
+}
+
+/**
+ * まとまりの物を 1 つの層（group）にまとめる。位置は、中でいちばん奥の物の所。文字は、中のいちばん手前に重ねる。
+ * @param {any} playlist @param {{id: string|null, items: any[]}[]} entries 奥 → 手前 @param {readonly {zOrder: number, canvas: any}[]} texts @param {number} atUs
+ */
+function grouped(playlist, entries, texts, atUs) {
+  if (!playlist.compounds) return entries.flatMap(e => e.items);
+  const out = /** @type {any[]} */ ([]), made = new Map();
+  const groupOf = (/** @type {number} */ i) => {
+    let g = made.get(i);
+    if (!g) {
+      const c = playlist.compounds[i];
+      g = { group: [], look: c.look, transform: c.transform, effectTime: effectTime(c.look, atUs) };
+      made.set(i, g); out.push(g);
+    }
+    return g.group;
+  };
+  for (const e of entries) {
+    const i = e.id === null ? -1 : compoundIndex(playlist, e.id);
+    if (i < 0) out.push(...e.items); else groupOf(i).push(...e.items);
+  }
+  // 'cover': 文字の絵は出力の大きさ（黒の余りを含む）なので、編集の画面の所だけを使う
+  for (const t of texts) groupOf(t.zOrder).push({ source: t.canvas, fit: 'cover' });
+  return out;
 }
 
 /**
@@ -84,7 +128,8 @@ export function createLookScene(o) {
      * canvas を黒にしてから、場面 → 重ねた写真を描く。
      * @param {any} g 2D の描画先 @param {{width: number, height: number}} canvas @param {any} playlist
      * @param {{atUs: number, scene?: {clip: any, picture: any}|null, under?: {clip: any, picture: any}|null, mix?: number|null,
-     *   overlays?: readonly {item: any, still?: any, frame?: any, transform: any}[], belowTexts?: readonly {zOrder: number, canvas: any}[]}} f
+     *   overlays?: readonly {item: any, still?: any, frame?: any, transform: any}[], belowTexts?: readonly {zOrder: number, canvas: any}[],
+     *   compoundTexts?: readonly {zOrder: number, canvas: any}[]}} f
      *   overlays: 写真（still）か動画のコマ（frame）。item.below があるものは場面より奥。belowTexts: 場面より奥の文字を描いた透明の canvas
      */
     paint(g, canvas, playlist, f) {
@@ -103,20 +148,27 @@ export function createLookScene(o) {
       // 重ねたものは、切り替えに混ぜず、はめ込み（contain）で置く。塗りつぶし（cover）は場面だけ（実験的な決まり）
       const overlayLayer = (/** @type {any} */ x, /** @type {number} */ n) => ({ source: x.still ? x.still.canvas : sourceOf(x.frame, 2 + n), look: x.item.look, transform: layerState({ ...x.item, transform: x.transform }, f.atUs, playlist), fit: 'contain', maskMotion: maskState(x.item, f.atUs), effectTime: effectTime(x.item.look, f.atUs) });
       const over = (f.overlays || []).map((x, n) => ({ x, n }));
+      const overlayEntry = (/** @type {any} */ o) => ({ id: o.x.item.clipId, items: [overlayLayer(o.x, o.n)] });
+      const textEntry = (/** @type {any} */ t) => ({ id: null, items: [{ source: t.canvas, fit: 'contain' }] });
       // 場面より奥: 重ねた絵と文字を、段の番号の順に
-      const below = [...over.filter(o => o.x.item.below).map(o => ({ z: o.x.item.below, layer: () => overlayLayer(o.x, o.n) })),
-        ...(f.belowTexts || []).filter(t => t.zOrder < 0).map(t => ({ z: t.zOrder, layer: () => ({ source: t.canvas, fit: 'contain' }) }))].sort((a, b) => a.z - b.z);
+      const below = [...over.filter(o => o.x.item.below).map(o => ({ z: o.x.item.below, entry: () => overlayEntry(o) })),
+        ...(f.belowTexts || []).filter(t => t.zOrder < 0).map(t => ({ z: t.zOrder, entry: () => textEntry(t) }))].sort((a, b) => a.z - b.z);
       // 場面より手前: ふつうは重ねた絵だけ（並びのまま）。文字が間に入るときは、段の番号の順に
-      const front = [...over.filter(o => !o.x.item.below).map(o => ({ z: o.x.item.above || 0, layer: () => overlayLayer(o.x, o.n) })),
-        ...(f.belowTexts || []).filter(t => t.zOrder > 0).map(t => ({ z: t.zOrder, layer: () => ({ source: t.canvas, fit: 'contain' }) }))].sort((a, b) => a.z - b.z);
-      /** @type {any[]} */
-      const items = below.map(b => b.layer());
+      const front = [...over.filter(o => !o.x.item.below).map(o => ({ z: o.x.item.above || 0, entry: () => overlayEntry(o) })),
+        ...(f.belowTexts || []).filter(t => t.zOrder > 0).map(t => ({ z: t.zOrder, entry: () => textEntry(t) }))].sort((a, b) => a.z - b.z);
+      /** @type {{id: string|null, items: any[]}[]} */
+      const entries = below.map(b => b.entry());
       if (f.scene) {
-        const to = layers(f.scene, 0);
-        if (f.under && f.mix !== null && f.mix !== undefined) items.push({ transition: { type: f.scene.clip.transitionType || 'mix', progress: f.mix, from: layers(f.under, 1), to } });
-        else items.push(...to);
+        const id = f.scene.clip.clipId, to = layers(f.scene, 0);
+        if (f.under && f.mix !== null && f.mix !== undefined) {
+          const from = layers(f.under, 1), a = compoundIndex(playlist, f.under.clip.clipId), b = compoundIndex(playlist, id);
+          // 両方が同じまとまりなら、切り替えごと中に入れる。違えば、それぞれの側だけに全体の見せ方を当てる
+          const side = (/** @type {any[]} */ items, /** @type {string} */ clipId) => (a === b ? items : grouped(playlist, [{ id: clipId, items }], [], f.atUs));
+          entries.push({ id: a === b ? id : null, items: [{ transition: { type: f.scene.clip.transitionType || 'mix', progress: f.mix, from: side(from, f.under.clip.clipId), to: side(to, id) } }] });
+        } else entries.push({ id, items: to });
       }
-      items.push(...front.map(b => b.layer()));
+      entries.push(...front.map(b => b.entry()));
+      const items = grouped(playlist, entries, f.compoundTexts || [], f.atUs);
       renderer.render({ width: playlist.width, height: playlist.height, fit: playlist.fit, background: playlist.background, items });
       // 動画には透明が無いので、透明の背景は黒の上に重ねる
       g.fillStyle = '#000'; g.fillRect(0, 0, canvas.width, canvas.height);

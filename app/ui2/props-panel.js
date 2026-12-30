@@ -254,7 +254,7 @@ $('textMotionBtn').addEventListener('click', () => goFold('in'));
 function current() {
   const s = edit()?.session, t = s && targetOf(), w = /** @type {any} */ (window), many = s ? w.__multi?.ids().length || 0 : 0;
   if (!s) return { id: '', name: '', kind: '' };
-  if (many > 1) return { id: 'many', name: '複数選択（' + many + ' 個）', kind: 'many' };
+  if (many > 1) return { id: 'many', name: ($('compoundPanel')?.hidden === false ? 'コンパウンド（' : '複数選択（') + many + ' 個）', kind: 'many' };
   if (t) return { id: t.clip.id, name: t.name, kind: t.kind === 'video' ? 'overlay' : t.kind };
   if (s.selectedTextId) return { id: s.selectedTextId, name: '文字', kind: 'text' };
   if (s.selectedBgmId) return { id: s.selectedBgmId, name: 'BGM', kind: 'bgm' };

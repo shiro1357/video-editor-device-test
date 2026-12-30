@@ -23,8 +23,9 @@ const PEN_TEXTURE_SIDE = 1024, PEN_TEXTURE_KEEP = 8;
 
 /** @typedef {{source: any, look?: any, transform?: any, fit?: 'contain'|'cover', fade?: number, turn?: 0|90|180|270, maskMotion?: {dx: number, dy: number, sx: number, sy: number, rotationDeg: number}|null,
  *   covers?: {look: any, maskMotion?: any}[], effectTime?: {phase: number, seed: number}|null}} Layer covers: 同じ絵の一部だけに重ねるモザイク・ぼかし（効果より先に、絵に焼き込む）。effectTime: 動く効果の今の値（effects.js） */
-/** @typedef {{type?: string, progress: number, from: Layer[], to: Layer[]}} Transition */
-/** @typedef {{width: number, height: number, fit?: 'contain'|'cover', background?: string, items: (Layer|{transition: Transition})[]}} Frame */
+/** @typedef {{type?: string, progress: number, from: (Layer|Group)[], to: (Layer|Group)[]}} Transition */
+/** @typedef {{group: (Layer|{transition: Transition}|Group)[], look?: any, transform?: any, effectTime?: {phase: number, seed: number}|null}} Group まとまり（コンパウンド）: 中を 1 枚の絵（編集の画面の大きさ、透明）にしてから、look と transform を当てる */
+/** @typedef {{width: number, height: number, fit?: 'contain'|'cover', background?: string, items: (Layer|{transition: Transition}|Group)[]}} Frame */
 
 const sourceSize = (/** @type {any} */ s) => ({ width: s.displayWidth ?? s.videoWidth ?? s.width, height: s.displayHeight ?? s.videoHeight ?? s.height });
 
@@ -145,10 +146,13 @@ export function createRenderer(canvas, { onLost, preserveDrawingBuffer = false }
   /** 素材を取り込み、置く前の効果（抜く・明瞭度・色 → モザイク → ぼかし）をかける。 */
   function prepare(/** @type {Layer} */ layer, /** @type {{width: number, height: number}} */ raw, /** @type {number} */ baseScale) {
     const { width: w, height: h } = raw, look = layer.look || {};
-    bind(0, input);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, layer.source);
-    let tex = input;
+    let tex = /** @type {any} */ (layer).texture;
+    if (!tex) {
+      bind(0, input);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, layer.source);
+      tex = input;
+    }
     const color = look.color || {}, coloring = COLOR_KEYS.some(k => k !== 'clarity' && color[k]), clarity = (color.clarity || 0) / 100;
     if (look.chromaKey || coloring || clarity) {
       const low = clarity ? blur('low', tex, w, h, CLARITY_SIGMA_RATIO * Math.min(w, h)) : tex;
@@ -250,7 +254,7 @@ export function createRenderer(canvas, { onLost, preserveDrawingBuffer = false }
   /** 1 枚を、今の下地 state.front に重ねる。 */
   function drawLayer(/** @type {Frame} */ frame, /** @type {Layer} */ layer, /** @type {{front: any, spare: () => any, back: any}} */ state) {
     const look = layer.look || {}, t = { ...IDENTITY, ...layer.transform }, turn = layer.turn || 0;
-    const raw = sourceSize(layer.source);
+    const raw = /** @type {any} */ (layer).texture ? /** @type {any} */ (layer).size : sourceSize(layer.source);
     if (!(raw.width > 0 && raw.height > 0)) throw new GpuRenderError('INVALID_INPUT', '素材の大きさが取れない（閉じた VideoFrame・ImageBitmap ではないか）');
     if (raw.width > maxSize || raw.height > maxSize) throw new GpuRenderError('SOURCE_TOO_LARGE', '素材が大きすぎる（上限 ' + maxSize + ' 画素）');
     const mode = BLEND_MODES.indexOf(look.blendMode || 'normal');
@@ -258,7 +262,7 @@ export function createRenderer(canvas, { onLost, preserveDrawingBuffer = false }
     shapeOf(look.mask);
     const swap = turn === 90 || turn === 270, picture = swap ? { width: raw.height, height: raw.width } : raw;
     if (!(t.scaleX > 0 && t.scaleY > 0 && t.opacity > 0)) return; // アニメーションの始まりの大きさ 0 など。何も見えない
-    const place = placement(canvas, frame, picture, layer.fit || frame.fit || 'contain', t), toOut = Math.min(canvas.width / frame.width, canvas.height / frame.height);
+    const view = state.view, place = placement(view, frame, picture, layer.fit || frame.fit || 'contain', t), toOut = Math.min(view.width / frame.width, view.height / frame.height);
     const baked = hasEffects(look) || !!(layer.covers && layer.covers.length);
     const tex = baked ? bake(layer, raw, picture, place.baseScale, place.baseScale * toOut * Math.max(t.scaleX, t.scaleY), Math.min(frame.width, frame.height)) : prepare(layer, raw, place.baseScale);
     // 縮めて置くときは、ちらつかないように縮小用の段を作る
@@ -267,7 +271,7 @@ export function createRenderer(canvas, { onLost, preserveDrawingBuffer = false }
     const normal = mode === 0, dst = normal ? state.front : (state.back || (state.back = state.spare()));
     // 焼き込んだ絵は、向き・傾き・マスクがもう当たっている
     const crop = baked && look.crop ? { ...look.crop, tiltDeg: 0 } : look.crop;
-    put(dst, tex, normal ? null : state.front.t, { matrix: place.matrix, out: [canvas.width, canvas.height], area: place.area, picture, crop, mirror: [!!look.flipHorizontal, !!look.flipVertical], turn: baked ? 0 : turn, opacity: t.opacity, fade: layer.fade ?? 1, mode, mask: baked ? undefined : look.mask, move: layer.maskMotion });
+    put(dst, tex, normal ? null : state.front.t, { matrix: place.matrix, out: [view.width, view.height], area: place.area, picture, crop, mirror: [!!look.flipHorizontal, !!look.flipVertical], turn: baked ? 0 : turn, opacity: t.opacity, fade: layer.fade ?? 1, mode, mask: baked ? undefined : look.mask, move: layer.maskMotion });
     if (shrink) minFilter(tex, false); // 次に使うときに、古い縮小の段を読まない
     if (!normal) { const old = state.front; state.front = dst; state.back = old; }
   }
@@ -275,15 +279,16 @@ export function createRenderer(canvas, { onLost, preserveDrawingBuffer = false }
   /** 下地の色（0〜1）。'#rrggbb' でなければ黒。 @param {string|undefined} v */
   const rgbOf = v => (typeof v === 'string' && /^#[0-9a-f]{6}$/.test(v) ? [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16) / 255) : [0, 0, 0]);
   /** 重なりを 1 枚の絵にする。 @returns {any} 描き先 */
-  function compose(/** @type {Frame} */ frame, /** @type {Frame['items']} */ items, /** @type {string} */ name, /** @type {boolean} */ black) {
-    const w = canvas.width, h = canvas.height;
+  function compose(/** @type {Frame} */ frame, /** @type {Frame['items']} */ items, /** @type {string} */ name, /** @type {boolean} */ black, /** @type {{width: number, height: number}} */ view = canvas) {
+    const w = view.width, h = view.height;
     const clear = (/** @type {any} */ dst) => { gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb); gl.disable(gl.SCISSOR_TEST); const [r, g, b] = black ? rgbOf(frame.background) : [0, 0, 0]; gl.clearColor(r, g, b, black ? 1 : 0); gl.clear(gl.COLOR_BUFFER_BIT); };
-    const state = { front: target(name + 'a', w, h), back: null, spare: () => target(name + 'b', w, h) };
+    const state = { front: target(name + 'a', w, h), back: null, spare: () => target(name + 'b', w, h), view: { width: w, height: h } };
     clear(state.front);
-    for (const item of items) {
+    for (const [n, item] of items.entries()) {
+      if ('group' in item) { drawGroup(frame, item, state, name + 'g' + n); continue; }
       if (!('transition' in item)) { drawLayer(frame, item, state); continue; }
       const { type = 'mix', progress, from, to } = item.transition, s = transitionState(type, progress);
-      const a = compose(frame, from, name + 'f', false), b = compose(frame, to, name + 't', false);
+      const a = compose(frame, from, name + 'f', false, view), b = compose(frame, to, name + 't', false, view);
       const out = target(name + 'm', w, h);
       const m = Math.min(w / frame.width, h / frame.height), ox = (w - frame.width * m) / 2, oy = (h - frame.height * m) / 2;
       pass(out, s.more === undefined ? TRANSITION : MORE_TRANSITION, [a.t, b.t], p => {
@@ -298,6 +303,14 @@ export function createRenderer(canvas, { onLost, preserveDrawingBuffer = false }
       pass(state.front, COPY, [out.t], undefined, true);
     }
     return state.front;
+  }
+
+  /** まとまりを 1 枚の絵にしてから、下地に重ねる。絵の大きさは、編集の画面が出力に占める大きさ。 */
+  function drawGroup(/** @type {Frame} */ frame, /** @type {Group} */ group, /** @type {any} */ state, /** @type {string} */ name) {
+    const m = Math.min(state.view.width / frame.width, state.view.height / frame.height);
+    const size = { width: Math.max(1, Math.round(frame.width * m)), height: Math.max(1, Math.round(frame.height * m)) };
+    const inner = compose(frame, group.group, name, false, size);
+    drawLayer(frame, /** @type {any} */ ({ texture: inner.t, size, look: group.look, transform: group.transform, fit: 'contain', effectTime: group.effectTime }), state);
   }
 
   return {

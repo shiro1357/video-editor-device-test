@@ -18,7 +18,7 @@
 //   効果音どうしは同時に 2 列まで、全部で 100 個まで（edit-v2.js の EFFECT_LIMITS）。超えたら details.reason を分けて断る。
 // 動画の音もそのままで、BGM も無ければ、audio の項目は付けない（番号 1・文字だけの編集は、BGM を扱う前と同じ再生リスト）。
 // どの動画かは sourceKeyOf(asset) が決める（保存庫の id の取り出し方を、この部品は知らない）。
-import { curveCut, fitFades, isPlayableSpeed, ORIGINAL_AUDIO_TRACK_ID, isBackgroundColor, isSpeedChanged, OVERLAY_LIMIT, speedOf, undrawableFeatures, validateAnyProject, validateProject } from '../project/index.js';
+import { compoundsOf, curveCut, fitFades, isPlayableSpeed, ORIGINAL_AUDIO_TRACK_ID, isBackgroundColor, isSpeedChanged, OVERLAY_LIMIT, speedOf, undrawableFeatures, validateAnyProject, validateProject } from '../project/index.js';
 import { effectExcess } from './audio-level.js';
 import { tachieOf } from './tachie-list.js';
 import { PlaybackError } from './errors.js';
@@ -196,6 +196,12 @@ function overlaysOf(seq, main, assets, keyOf, durationUs, p5) {
   return items;
 }
 
+/** コンパウンド全体の見せ方（あるまとまりだけ）。再生リストに出る物の id にしぼる。 @param {any} seq @param {Set<string>} shown */
+const compoundLooksOf = (seq, shown) => compoundsOf(seq).filter(g => g.transform || g.look).map(g => ({
+  ids: g.clipIds.filter((/** @type {string} */ id) => shown.has(id)),
+  ...(g.transform ? { transform: { positionX: 0, positionY: 0, scaleX: 1, scaleY: 1, rotationDeg: 0, ...g.transform } } : {}), ...(g.look ? { look: g.look } : {})
+})).filter(g => g.ids.length);
+
 /**
  * 番号 1 だけを受け取る（番号 2 は PROJECT_INVALID）。文字を出せない画面が、番号 2 を文字なしで黙って再生しないための窓口。
  * @param {unknown} project 編集データ（Project Model v1）
@@ -266,7 +272,9 @@ function build(project, opts, validate) {
   const overlays = p.schemaVersion !== 1 ? overlaysOf(seq, track, assets, keyOf, durationUs, p.schemaVersion >= 5) : [];
   const tachie = p.schemaVersion >= 5 ? tachieOf(p, seq, keyOf, durationUs) : [];
   if (clips.length === 0) throw new PlaybackError('PLAYLIST_EMPTY', '最初の映像トラックにクリップが無い');
+  const compounds = compoundLooksOf(seq, new Set([...clips, ...overlays].map((/** @type {any} */ c) => c.clipId).concat([...textTracks, ...belowTextTracks].flatMap((/** @type {any} */ t) => t.clips.map((/** @type {any} */ c) => c.id)))));
   return validatePlaylist({
+    ...(compounds.length ? { compounds } : {}),
     format: PLAYLIST_FORMAT, frameRate: { num: seq.frameRate.num, den: seq.frameRate.den }, width: seq.width, height: seq.height,
     audioSampleRate: seq.audioSampleRate, durationUs, clips, ...(seq.fit === 'cover' ? { fit: seq.fit } : {}), ...(seq.background === 'transparent' || isBackgroundColor(seq.background) ? { background: seq.background } : {}), ...(textTracks.length ? { textTracks } : {}), ...(belowTextTracks.length ? { belowTextTracks } : {}), ...(overlays.length ? { overlays } : {}), ...(tachie.length ? { tachie } : {}), ...(audio ? { audio } : {})
   });

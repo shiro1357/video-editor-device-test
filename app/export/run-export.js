@@ -7,7 +7,7 @@ import { sourceKeysOf } from '../playback/audio-level.js';
 import { createScratch, darken, drawMixed, drawOverlays, drawScene, sceneBrightness, sceneMix } from '../playback/draw-scene.js';
 import { shownSourceUsAt } from '../playback/shown-source.js';
 import { neededOverlayKeys, overlaysAtUs, stillBox } from '../playback/overlay-at.js';
-import { createLookScene, motionKey, needsGpu, paintBelowTexts, paintTextsWithMotion } from '../playback/look-scene.js';
+import { createLookScene, motionKey, needsGpu, paintBelowTexts, paintTextsWithMotion, splitCompoundTexts } from '../playback/look-scene.js';
 import { frameToUs } from '../edit-core/index.js';
 import { sameTexts, textsAtFrame } from '../playback/text-at.js';
 import { createClipReader } from '../playback/video-engine.js';
@@ -173,7 +173,7 @@ export async function runExport(o) {
       /** @type {readonly any[]} */ let drawnOverlays = [];
       /** @type {readonly any[]} */ let drawnFrames = [];
       /** @type {readonly any[]} */ let drawnBelow = [];
-      /** 奥の文字を描く canvas @type {any[]} */ const belowPool = [], tachiePool = /** @type {any[]} */ ([]);
+      /** 奥の文字を描く canvas @type {any[]} */ const belowPool = [], tachiePool = /** @type {any[]} */ ([]), compoundPool = /** @type {any[]} */ ([]);
       /** いま canvas に描いてあるもの（絵も文字も同じなら描き直さない） @type {any} */ let drawn = null;
       /** @type {readonly any[]} */ let drawnTexts = [];
       let current = -1, drawnClip = -1, drawnBright = 1, drawnMotion = '';
@@ -252,9 +252,14 @@ export async function runExport(o) {
             const prev = mix === null ? null : playlist.clips[i - 1];
             try {
               let belowTexts;
-              try { belowTexts = paintBelowTexts(belowPool, drawSize, playlist, /** @type {any} */ (o.texts), belowGroups, atUs, () => createScratch(o.canvas)); } catch (e) { throw new ExportError('TEXT_DRAW_FAILED', '文字を描けない', e); }
+              let inCompound;
+              try {
+                const open = belowGroups.map(b => ({ ...b, texts: splitCompoundTexts(playlist, b.texts).rest })).filter(b => b.texts.length);
+                belowTexts = paintBelowTexts(belowPool, drawSize, playlist, /** @type {any} */ (o.texts), open, atUs, () => createScratch(o.canvas));
+                inCompound = paintBelowTexts(compoundPool, drawSize, playlist, /** @type {any} */ (o.texts), splitCompoundTexts(playlist, [...texts, ...below]).groups, atUs, () => createScratch(o.canvas));
+              } catch (e) { throw new ExportError('TEXT_DRAW_FAILED', '文字を描けない', e); }
               belowTexts = [...tachie.layers(tachiePool, drawSize, playlist, atUs, () => createScratch(o.canvas)), ...belowTexts];
-              lookScene.paint(g, o.canvas, playlist, { atUs, mix, overlays: items, belowTexts,
+              lookScene.paint(g, o.canvas, playlist, { atUs, mix, overlays: items, belowTexts, compoundTexts: inCompound,
                 scene: clip ? { clip, picture: clip.image ? { still: picture } : picture } : null,
                 under: prev ? { clip: prev, picture: prev.image ? { still: under } : under } : null });
             } catch (e) { throw e instanceof ExportError ? e : gpuFailure(e); }
@@ -268,7 +273,8 @@ export async function runExport(o) {
             drawOverlays(g, o.canvas, playlist, items);
           }
           tachie.paintOver(g, drawSize, playlist, atUs);
-          if (texts.length) { try { paintTextsWithMotion(g, drawSize, playlist, /** @type {any} */ (o.texts), texts, atUs, () => textScratch || (textScratch = createScratch(o.canvas)), () => textCast || (textCast = createScratch(o.canvas))); } catch (e) { throw new ExportError('TEXT_DRAW_FAILED', '文字を描けない', e); } }
+          const openTexts = splitCompoundTexts(playlist, texts).rest;
+          if (openTexts.length) { try { paintTextsWithMotion(g, drawSize, playlist, /** @type {any} */ (o.texts), openTexts, atUs, () => textScratch || (textScratch = createScratch(o.canvas)), () => textCast || (textCast = createScratch(o.canvas))); } catch (e) { throw new ExportError('TEXT_DRAW_FAILED', '文字を描けない', e); } }
           if (inner) { shotG.fillStyle = '#000'; shotG.fillRect(0, 0, want.width, want.height); shotG.drawImage(o.canvas, (want.width - inner.width) / 2, (want.height - inner.height) / 2); }
           drawnMotion = motion; drawn = picture; drawnUnder = under; drawnMix = mix; drawnTexts = texts; drawnClip = i; drawnBright = bright; drawnOverlays = overlays; drawnFrames = frames; drawnBelow = below;
         }

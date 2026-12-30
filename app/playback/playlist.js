@@ -6,6 +6,7 @@
 // 場面の音の設定（sound。VS-67）は、既定でない場面にだけ付く: gain（音量 × gainDb。消音は 0）・fadeInUs・fadeOutUs・lengthUs（組の音の長さ）と、あるときだけ pan・channel。BGM・効果音にも、あるときだけ pan・channel が付く。
 // 写真の場面（image: true。VS-26）は、sourceInUs が 0 で、sourceOutUs が長さ。元の時刻は無い（形をそろえるための値）。音は無い。写真の無い再生リストには、この項目は付かない。
 // 場面の見せ方（transform。VS-40）は、既定でない場面にだけ付く（位置は編集の画面の画素で中央からのずれ、大きさは収まる大きさが 1、回転は時計回りの度）。
+// コンパウンド全体の見せ方（compounds）は、あるときだけ付く: [{ids, transform?, look?}]。ids の物をまとめた絵 1 枚に当てる。
 // 重ねた写真と動画（overlays。D-091・VS-76）は、あるときだけ付く任意の項目。並びは奥 → 手前。動画の絵の上、文字の下に描く。同じ時間に重なってよい。
 // 動画は video: true と sourceInUs・sourceOutUs を持つ（同じ時刻には OVERLAY_VIDEO_LIMIT 本まで）。主の映像より奥のものは below（主から見た段の番号。負の数）を持つ。
 // 主の映像より奥の文字は belowTextTracks（zOrder は主から見た番号。負の数）。
@@ -28,7 +29,7 @@ export const OVERLAY_VIDEO_LIMIT = 2;
 /** @typedef {{clipId: string, sourceKey: string, timelineStartUs: number, timelineEndUs: number, transform: import('./draw-scene.js').SceneTransform, look?: any, keyframes?: any, animation?: any}} Overlay 重ねた写真 */
 /** @typedef {{format: 'playlist/1', frameRate: Rational, width: number, height: number, audioSampleRate: number, durationUs: number, clips: PlaylistClip[], fit?: 'cover', background?: string, overlays?: Overlay[], textTracks?: import('./text-at.js').TextTracks, audio?: {originalGain: number, clips: AudioClip[]}}} Playlist */
 
-const TOP_KEYS = ['format', 'frameRate', 'width', 'height', 'audioSampleRate', 'durationUs', 'clips', 'textTracks', 'belowTextTracks', 'overlays', 'audio', 'fit', 'background', 'tachie'];
+const TOP_KEYS = ['format', 'frameRate', 'width', 'height', 'audioSampleRate', 'durationUs', 'clips', 'textTracks', 'belowTextTracks', 'overlays', 'audio', 'fit', 'background', 'tachie', 'compounds'];
 const LOOK_KEYS = ['look', 'keyframes', 'animation'];
 const OVERLAY_KEYS = ['clipId', 'sourceKey', 'timelineStartUs', 'timelineEndUs', 'transform', 'video', 'sourceInUs', 'sourceOutUs', 'below', 'above', 'reversed', 'speedCurve', 'keyframeLoop', ...LOOK_KEYS];
 const CLIP_KEYS = ['clipId', 'sourceKey', 'sourceInUs', 'sourceOutUs', 'timelineStartUs', 'timelineEndUs'];
@@ -159,6 +160,15 @@ export function validatePlaylist(input) {
   }
   const end = clips[clips.length - 1].timelineEndUs;
   if (input.durationUs !== end) throw new PlaybackError('DURATION_MISMATCH', 'durationUs（' + input.durationUs + '）が最後のクリップの終わり（' + end + '）と違う');
+  /** コンパウンド全体の見せ方。 @param {any} list */
+  const compoundsOf = list => {
+    if (!Array.isArray(list) || !list.length) throw new PlaybackError('PLAYLIST_INVALID', 'compounds は配列');
+    return list.map((/** @type {any} */ c, /** @type {number} */ i) => {
+      if (!isObj(c) || Object.keys(c).some(k => !['ids', 'transform', 'look'].includes(k)) || !Array.isArray(c.ids) || !c.ids.length || !c.ids.every(isKey)
+        || ('transform' in c && !isTransform(c.transform)) || ('look' in c && !isObj(c.look))) throw new PlaybackError('CLIP_INVALID', 'compounds[' + i + '] が正しくない', { index: i });
+      return { ids: [...c.ids], ...(c.transform ? { transform: copyTransform(c.transform) } : {}), ...(c.look ? { look: JSON.parse(JSON.stringify(c.look)) } : {}) };
+    });
+  };
   /** 音の重ね。並びは、始まり → 渡された順（足す順なので変えない）。 @param {any} a */
   const audioOf = a => {
     if (!isObj(a) || Object.keys(a).some(k => k !== 'originalGain' && k !== 'clips') || !isGain(a.originalGain) || !Array.isArray(a.clips)) throw new PlaybackError('PLAYLIST_INVALID', 'audio は {originalGain, clips}');
@@ -205,7 +215,7 @@ export function validatePlaylist(input) {
     ...('fit' in input ? { fit: input.fit } : {}), ...('background' in input ? { background: input.background } : {}),
     format: PLAYLIST_FORMAT, frameRate: { num: fr.num, den: fr.den }, width: input.width, height: input.height,
     audioSampleRate: input.audioSampleRate, durationUs: input.durationUs, clips, ...('textTracks' in input ? { textTracks: checkTextTracks(input.textTracks) } : {}), ...('belowTextTracks' in input ? { belowTextTracks: checkTextTracks(input.belowTextTracks) } : {}), ...('overlays' in input ? { overlays: overlaysOf(input.overlays) } : {}),
-    ...('audio' in input ? { audio: audioOf(input.audio) } : {}), ...('tachie' in input ? { tachie: tachieListOf(input.tachie, bad => { throw new PlaybackError('PLAYLIST_INVALID', bad); }) } : {})
+    ...('audio' in input ? { audio: audioOf(input.audio) } : {}), ...('tachie' in input ? { tachie: tachieListOf(input.tachie, bad => { throw new PlaybackError('PLAYLIST_INVALID', bad); }) } : {}), ...('compounds' in input ? { compounds: compoundsOf(input.compounds) } : {})
   });
 }
 

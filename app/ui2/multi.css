@@ -21,4 +21,8 @@
 .ms-bands { z-index: 18; }
 .ms-band { position: absolute; height: 4px; border-radius: 2px; background: #f5b942; }
 /* ボタンは 12 個。左に 1 列空けて、「分割」を再生位置の線の真下に置く */
-.ui2-tools .ui2-tool:first-child { grid-column-start: 2; }
+.ui2-tools:not(.kf-tools) .ui2-tool:first-child { grid-column-start: 2; }
+/* コンパウンド全体の欄 */
+.cp-panel { display: grid; gap: 8px; }
+.cp-panel[hidden] { display: none; }
+.cp-panel .btn { min-width: 44px; min-height: 44px; }
