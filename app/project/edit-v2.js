@@ -9,7 +9,8 @@
 import { mediaExcess, REVERSE_MAX_US } from './media-limits.js';
 import { SCENE_FADE_KEYS, textProblem } from './validate-project-v2.js';
 import { usesLanes, writeLanes } from './lanes.js';
-import { validateAnyProject } from './validate-project-v15.js';
+import { validateAnyProject } from './validate-project-v16.js';
+import { joinCompound, pruneCompounds, usesCompounds } from './compound.js';
 import { pruneKeyframeLoop, usesV11 } from './keyframe-loop.js';
 import { pruneVerticalText, usesVerticalText } from './vertical-text.js';
 import { usesBackgroundColor } from './background.js';
@@ -64,6 +65,7 @@ function normalizeFades(draft) {
   pruneKeyframeLoop(draft);
   pruneNoiseReduction(draft);
   pruneVerticalText(draft);
+  pruneCompounds(draft);
   const v6 = usesV6(draft);
   // 段の番号を使う編集は、足したトラックにも番号を書いて、前後の順を段にそろえる
   const v7 = usesLanes(draft);
@@ -76,10 +78,11 @@ function normalizeFades(draft) {
   const v13 = usesBackgroundColor(draft); // 背景の色（番号 13）
   const v14 = usesVerticalText(draft); // 縦書き（番号 14）
   const v15 = usesSkin(draft); // 美肌（番号 15）
-  const v5 = v15 || v14 || v13 || v12 || v11 || v10 || v9 || v8 || v7 || v6 || usesV5(draft);
+  const v16 = usesCompounds(draft); // コンパウンド（番号 16）
+  const v5 = v16 || v15 || v14 || v13 || v12 || v11 || v10 || v9 || v8 || v7 || v6 || usesV5(draft);
   const v4 = v5 || mains.some((/** @type {any} */ c) => c.crossfadeInUs > 0);
   const v3 = v4 || mains.some((/** @type {any} */ c) => c.fadeInUs > 0 || c.fadeOutUs > 0);
-  draft.schemaVersion = draft.renderSemanticsVersion = v15 ? 15 : v14 ? 14 : v13 ? 13 : v12 ? 12 : v11 ? 11 : v10 ? 10 : v9 ? 9 : v8 ? 8 : v7 ? 7 : v6 ? 6 : v5 ? 5 : v4 ? 4 : v3 ? 3 : 2;
+  draft.schemaVersion = draft.renderSemanticsVersion = v16 ? 16 : v15 ? 15 : v14 ? 14 : v13 ? 13 : v12 ? 12 : v11 ? 11 : v10 ? 10 : v9 ? 9 : v8 ? 8 : v7 ? 7 : v6 ? 6 : v5 ? 5 : v4 ? 4 : v3 ? 3 : 2;
   for (const c of mains) {
     for (const k of SCENE_FADE_KEYS) { if (v3) c[k] = c[k] || 0; else delete c[k]; }
     if (v4) c.crossfadeInUs = c.crossfadeInUs || 0; else delete c.crossfadeInUs;
@@ -152,7 +155,7 @@ export function createEditV2({ EditError, commands, grid }) {
         throw e;
       }
     }
-    if (!isObj(p) || ![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(p.schemaVersion)) throw fail('SCHEMA_VERSION_UNSUPPORTED', '番号 2〜15 の編集データでない');
+    if (!isObj(p) || ![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(p.schemaVersion)) throw fail('SCHEMA_VERSION_UNSUPPORTED', '番号 2〜16 の編集データでない');
     const v = validateAnyProject(p);
     if (!v.valid) throw fail('PROJECT_INVALID', '渡された編集データが検査に通らない: ' + v.errors.slice(0, 5).map(e => e.code + ' ' + e.path).join(', '), { errors: v.errors.slice(0, 20) });
     const draft = copy(p);
@@ -221,7 +224,7 @@ export function createEditV2({ EditError, commands, grid }) {
 
   /** 主のトラックだけを持つ番号 1 の写し。画像は、とても長い動画として入れる。 @param {any} draft @param {any} seq @param {any} main */
   function shadowOf(draft, seq, main) {
-    const { textTracks: _t, primaryVideoTrackId: _p, ...rest } = without(seq, SEQUENCE_EXTRA_KEYS);
+    const { textTracks: _t, primaryVideoTrackId: _p, ...rest } = without(seq, [...SEQUENCE_EXTRA_KEYS, 'compounds']);
     const images = new Set(draft.assets.filter((/** @type {any} */ a) => a.kind === 'image').map((/** @type {any} */ a) => a.id));
     const assets = draft.assets.map((/** @type {any} */ a) => {
       if (a.kind !== 'image') return a;
@@ -340,6 +343,7 @@ export function createEditV2({ EditError, commands, grid }) {
     const r = o.run({ ...input, atUs });
     // 後ろの場面との混ぜ合わせは、右側との間に残す
     for (const l of o.links.values()) if (l.prevId === r.leftClipId) l.prevId = r.rightClipId;
+    joinCompound(o.seq, r.leftClipId, r.rightClipId);
     // 分割では、何の時刻も変わらない。音も同じ時刻で分ける。始まりの暗さは左、終わりの暗さは右に残す
     const whole = o.main.clips.find((/** @type {any} */ c) => c.id === r.leftClipId);
     const boundaryUs = atUs - whole.timelineStartUs;

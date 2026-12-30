@@ -136,7 +136,8 @@ export function wrapText(text, fontSizePx, width, charSpacing = 0) {
  * - 全部で 100 個を超える分は置かない（too-many）。
  * unplaced の理由は、画面の code ではない小文字の名前（言葉は、画面の側で付ける）。
  * @param {{durations: readonly number[], fromUs: number, existing: readonly {timelineStartUs: number, timelineEndUs: number}[],
- *   scenes: readonly {timelineStartUs: number, timelineEndUs: number}[], durationUs: number, rate: {num: number, den: number}}} o
+ *   scenes: readonly {timelineStartUs: number, timelineEndUs: number}[], durationUs: number, rate: {num: number, den: number}, overlap?: boolean}} o
+ *   overlap: すでにある声と重なっても、そこに置く（録音）
  */
 export function planVoiceTimes(o) {
   const snap = (/** @type {number} */ us) => frameToUs(frameAtOrAfter(us, o.rate), o.rate);
@@ -149,7 +150,7 @@ export function planVoiceTimes(o) {
   o.durations.forEach((len, index) => {
     if (o.existing.length + placed.length >= EFFECT_LIMITS.count) { unplaced.push({ index, reason: 'too-many' }); return; }
     // 始まりの順に見るので、後ろへ飛ばしたあとに、前のものと重なることは無い
-    for (const x of taken) if (at < x.timelineEndUs + VOICE_GAP_US && x.timelineStartUs < at + len + VOICE_GAP_US) at = snap(x.timelineEndUs + VOICE_GAP_US);
+    if (!o.overlap) for (const x of taken) if (at < x.timelineEndUs + VOICE_GAP_US && x.timelineStartUs < at + len + VOICE_GAP_US) at = snap(x.timelineEndUs + VOICE_GAP_US);
     if (at >= o.durationUs) { unplaced.push({ index, reason: 'past-end' }); return; }
     const endUs = at + len, scene = o.scenes.find(c => c.timelineStartUs <= at && at < c.timelineEndUs);
     placed.push({ index, startUs: at, endUs, crossesScene: !!scene && endUs > scene.timelineEndUs && scene.timelineEndUs < o.durationUs, cut: endUs > o.durationUs });
@@ -221,7 +222,7 @@ export function planCredit(o) {
  * 声・文字・クレジットを置く計画を作る。編集データは変えない。
  * input は history.apply('addVoices', input) にそのまま渡す（元に戻す 1 回分）。置ける声が無ければ null。
  * @param {{project: any, voices: readonly {name: string, asset: any}[], txtFiles?: readonly {name: string, bytes: ArrayBuffer|Uint8Array}[],
- *   playheadUs: number, creditNames?: readonly string[], newId: () => string, audioStreamsByAsset?: Record<string, any[]>}} o
+ *   playheadUs: number, overlap?: boolean, creditNames?: readonly string[], newId: () => string, audioStreamsByAsset?: Record<string, any[]>}} o
  *   voices: 選んだ順でよい（asset は materials.openAudio の素材）。audioStreamsByAsset: 番号 1 の編集データのときに要る
  */
 export function planVoices(o) {
@@ -232,7 +233,7 @@ export function planVoices(o) {
   const order = o.voices.map((_, i) => i).sort((a, b) => compareNames(o.voices[a].name, o.voices[b].name) || a - b);
   const paired = pairTexts(order.map(i => o.voices[i].name), o.txtFiles || []);
   const times = scenes.length ? planVoiceTimes({
-    durations: order.map(i => o.voices[i].asset.durationUs), fromUs: o.playheadUs, existing: p.schemaVersion !== 1 ? effectClips(seq) : [], scenes, durationUs, rate: seq.frameRate
+    durations: order.map(i => o.voices[i].asset.durationUs), fromUs: o.playheadUs, existing: p.schemaVersion !== 1 ? effectClips(seq) : [], overlap: o.overlap, scenes, durationUs, rate: seq.frameRate
   }) : { placed: [], unplaced: [] };
   const size = { width: seq.width, height: seq.height }, style = newTextStyle(size);
   const items = [];

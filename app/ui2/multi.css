@@ -7,7 +7,7 @@
 .ms-rect[hidden], .ms-layer[hidden], .ms-marks[hidden], .ms-chip[hidden] { display: none; }
 .ms-chip { display: flex; align-items: center; gap: 8px; font-size: 12px; white-space: nowrap; }
 .ms-chip .btn { min-width: 44px; min-height: 44px; }
-.ui2-tools { grid-template-columns: repeat(11, minmax(0, 1fr)); }
+.ui2-tools { grid-template-columns: repeat(13, minmax(0, 1fr)); }
 .ui2-tool[hidden] { display: none; }
 .cs-dialog { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgb(0 0 0 / 0.55); }
 .cs-dialog[hidden] { display: none; }
@@ -17,3 +17,8 @@
 .cs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .cs-list li { display: flex; align-items: center; gap: 6px; }
 .cs-list li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* コンパウンドの物の印（上の端の細い線） */
+.ms-bands { z-index: 18; }
+.ms-band { position: absolute; height: 4px; border-radius: 2px; background: #f5b942; }
+/* ボタンは 12 個。左に 1 列空けて、「分割」を再生位置の線の真下に置く */
+.ui2-tools .ui2-tool:first-child { grid-column-start: 2; }

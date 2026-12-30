@@ -3,7 +3,7 @@
 // 違いは 2 つだけ: 検査が validateAnyProject。命令の名前は、今の編集データの番号に合う表から選ぶ（番号 1 では今の命令そのもの）。
 // 番号 1 → 2 に移す命令も 1 回の操作なので、元に戻すと番号 1 に戻る。
 
-import { validateAnyProject } from './validate-project-v15.js';
+import { validateAnyProject } from './validate-project-v16.js';
 import { deepFreeze } from './deep-freeze.js';
 
 /**

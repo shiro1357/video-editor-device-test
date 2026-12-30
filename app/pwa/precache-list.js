@@ -10,7 +10,7 @@
   'use strict';
   root.APP_SHELL = {
     // キャッシュ名は 'app-shell-v2-' + フォルダー + ':' + version になる（sw.js）。
-    version: '2027-01-07.13',
+    version: '2027-01-07.16',
     files: [
     './index.html',
     './manifest.webmanifest',
@@ -92,6 +92,9 @@
     './project/validate-project-v13.js',
     './project/validate-project-v14.js',
     './project/validate-project-v15.js',
+    './project/validate-project-v16.js',
+    './project/compound.js',
+    './project/edit-compound.js',
     './project/skin.js',
     './stabilize/motion.js',
     './stabilize/keyframes.js',
@@ -153,6 +156,7 @@
     './ui2/icons/copy.svg',
     './ui2/icons/link.svg',
     './ui2/icons/clipsave.svg',
+    './ui2/icons/compound.svg',
     './ui2/icons/paste.svg',
     './ui2/icons/duplicate.svg',
     './ui2/icons/curve.svg',
@@ -209,6 +213,8 @@
     './ui2/dial-cards.css',
     './ui2/still-frame.js',
     './ui2/voicevox-panel.js',
+    './ui2/record-panel.js',
+    './editor/recorder.js',
     './ui2/voicevox.css',
     './voicevox/client.js',
     './voicevox/dictionary.js',

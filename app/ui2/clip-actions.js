@@ -1,5 +1,6 @@
 // 「リンク／解除」と「クリップ保存」、「メディア」の「保存したクリップ」（VS-81）。編集は COMMANDS_V5 の命令 1 つ（「元に戻す」1 回）。表示は textContent だけ。
 import { copyClips, frameToUs } from '../edit-core/index.js';
+import { compoundsOf } from '../project/index.js';
 import { codeOf, messageFor } from '../editor/messages.js';
 import { adaptBoard, readSaved, writeSaved } from './clip-store.js';
 import { blockedReason } from './dry-run.js';
@@ -49,6 +50,31 @@ $('ui2Link').addEventListener('click', async () => {
     const r = await w.__editorV5.apply(act.name, act.input);
     if (r.ok) { w.__multi.clear(); say(act.name === 'linkClips' ? '映像と音をリンクしました。' : 'リンクを解除しました。'); }
   } finally { linking = false; }
+});
+
+// ---- コンパウンド（まとめる／解除） ----
+/** 選んでいる物で、押すと何をするか。 @returns {{label: string, name: 'makeCompound'|'breakCompound', input: any}|null} */
+function compoundAction() {
+  const e = edit(), ids = picked();
+  if (!e || !ids.length) return null;
+  const q = e.session.project.sequences.find((/** @type {any} */ x) => x.id === e.session.project.activeSequenceId);
+  const whole = compoundsOf(q).find(g => ids.every((/** @type {string} */ id) => g.clipIds.includes(id)) && g.clipIds.every(id => ids.includes(id)));
+  if (whole) return { label: 'コンパウンド解除', name: 'breakCompound', input: { clipId: ids[0] } };
+  return ids.length > 1 ? { label: 'コンパウンド', name: 'makeCompound', input: { clipIds: ids } } : null;
+}
+let grouping = false;
+$('ui2Compound').addEventListener('click', async () => {
+  const act = compoundAction();
+  if (!act || grouping) return;
+  grouping = true;
+  try {
+    const why = await blockedReason(act.name, act.input);
+    if (why) { say(why); return; }
+    const r = await w.__editorV5.apply(act.name, act.input);
+    if (!r.ok) return;
+    if (act.name === 'makeCompound') { w.__multi.set(r.result.clipIds); say('コンパウンドにしました。どれか 1 つを選ぶと、まとめて選ばれます。'); }
+    else say('コンパウンドを解除しました。');
+  } finally { grouping = false; }
 });
 
 // ---- クリップ保存 ----
@@ -135,6 +161,9 @@ function tick() {
   const act = linkAction(), link = $('ui2Link'), label = act ? act.label : 'リンク';
   if (link.textContent !== label) link.textContent = label;
   if (link.disabled !== !act) link.disabled = !act;
+  const comp = compoundAction(), cb = $('ui2Compound'), text = comp ? comp.label : 'コンパウンド';
+  if (cb.dataset.text !== text) { cb.dataset.text = text; cb.replaceChildren(...(text === 'コンパウンド解除' ? [make('span', '', 'コンパウンド'), make('br', ''), make('span', '', '解除')] : [make('span', '', text)])); }
+  if (cb.disabled !== !comp) cb.disabled = !comp;
   const none = !picked().length;
   if ($('ui2ClipSave').disabled !== none) $('ui2ClipSave').disabled = none;
 }
