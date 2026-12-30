@@ -2,6 +2,12 @@
 
 This public repository hosts static browser-based diagnostics for the browser video editor project.
 
+## The editor (fixed URL)
+
+https://shiro1357.github.io/video-editor-device-test/app/editor2.html
+
+`app/` always holds the latest editor. Publishing means replacing the contents of `app/` with the source repository's `app/` (`tools/publish_pages.sh` there). Do not create new `vsNNN_candidate_rN/` folders.
+
 ## Verification pages
 
 - [P0 Browser Validation (P0 only)](p0_browser_validation.html)

@@ -1,0 +1,6 @@
+/* 文字の細かい調整の欄（VS-93）。右の一覧の「テキスト」の節で、文字を選んでいるときだけ出す */
+#textDetails h3 { margin: 12px 0 4px; font-size: 14px; }
+/* 影の色の列は、影があるときだけ出す */
+.td-colors.cd-row[hidden] { display: none; }
+/* 字の自由な色は、横に並ぶカードの列の中でも 44px のまま */
+#textColors > .tp-color { flex: none; width: 44px; min-width: 44px; align-self: center; }
