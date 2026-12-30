@@ -665,10 +665,12 @@ function drawJoins(width, left) {
   for (const [id, j] of joinPool) if (!used.has(id)) { j.forwarder.cancelAll(); j.el.remove(); joinPool.delete(id); }
 }
 
-/** 再生の線と「＋」を、タイムラインの枠の真ん中に合わせる。 @param {number} width */
-function drawPlayLine(width) {
-  const shown = width > 0 && !!edit();
-  if (playLine.hidden === shown) { playLine.hidden = !shown; markToggle.hidden = !shown; }
+/** 再生の線と「＋」を、タイムラインの枠の真ん中に合わせる。編集がまだ無いときも、線は下の段まで出す（「＋」は編集があるときだけ）。 */
+function drawPlayLine() {
+  const shown = frameEl.getBoundingClientRect().width > 0;
+  if (playLine.hidden === shown) playLine.hidden = !shown;
+  const noMark = !shown || !edit();
+  if (markToggle.hidden !== noMark) markToggle.hidden = noMark;
   if (!shown) return;
   const f = frameEl.getBoundingClientRect(), t = timelineBox.getBoundingClientRect(), b = body.getBoundingClientRect();
   const x = f.left + f.width / 2 - t.left, y = b.top - t.top;
@@ -700,7 +702,7 @@ function draw() {
   drawJoins(width, left);
   drawMarks(width, left);
   reveal();
-  drawPlayLine(width);
+  drawPlayLine();
   drawWholeWave(width);
   const none = !e || !e.session.clips.length;
   for (const b of [markPrev, markToggle, markNext, addTop.b, addBottom.b]) if (b.disabled !== none) b.disabled = none;
