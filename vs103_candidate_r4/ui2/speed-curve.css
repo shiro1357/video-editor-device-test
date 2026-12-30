@@ -1,0 +1,12 @@
+/* 速度カーブの欄（VS-89）。グラフの線・つまみは、キーフレームの曲線の欄（keyframes.css の .kf-）と同じ見た目。 */
+#speedCurve { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--edge); }
+.cv-title { font-size: 13px; }
+#speedCurve .kf-choices .btn { flex-basis: 45%; }
+.cv-grid { stroke: var(--edge); stroke-width: 1; }
+.cv-grid.one { stroke: var(--fg2); stroke-dasharray: 4 4; }
+.cv-axis { fill: var(--fg2); font-size: 11px; }
+.cv-head { stroke: var(--ac); stroke-width: 2; }
+#speedCurve .kf-dot { stroke-width: 1; }
+#speedCurve .on .kf-dot { stroke: #fff; stroke-width: 3; }
+.cv-off { opacity: 0.5; pointer-events: none; }
+.cv-text { margin: 4px 0; font-size: 12px; color: var(--fg2); }

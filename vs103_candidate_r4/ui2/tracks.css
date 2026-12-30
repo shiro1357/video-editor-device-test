@@ -1,0 +1,92 @@
+/* タイムラインの段（VS-75）。見出しの幅 146px・段の色は承認した見本の値。高さなどは「実験的な初期値」。 */
+.ui2-tl-body { position: relative; }
+/* 目盛り（タイムラインの枠）は上に残し、段だけを縦に送る。見出しの分だけ右へずらす（帯の中心＝再生ヘッドも同じだけずれる） */
+/* 目盛りは枠の端から端まで（左の 146px は角と段の見出しが上に重なる）。再生の位置が、枠の真ん中に来る */
+.ui2-tl-body > #timelineFrame { position: sticky; top: 0; z-index: 4; align-self: flex-start; width: 100%; background: var(--p1); }
+.ui2 .voice-block .text-strip-row#voiceRow, #textRow, #bgmRow, #photoRow { display: none; }
+.tl-rows { display: flex; flex-direction: column; gap: 4px; }
+.tl-row { position: relative; flex: none; min-height: 56px; background: var(--p2); }
+.tl-row-main { background: var(--p3); }
+.tl-row .strip-row { flex: none; }
+.tl-row .tl-lane { height: 56px; padding-top: 0; }
+.tl-row .strip { border-radius: 0; background: transparent; }
+.tl-off .strip { opacity: 0.45; }
+.tl-head { position: absolute; left: 0; top: 0; bottom: 0; width: 146px; z-index: 3; display: flex; align-items: center; background: var(--p1); }
+.tl-name { position: absolute; left: 8px; top: 1px; font-size: 11px; color: var(--fg2); white-space: nowrap; pointer-events: none; }
+.tl-btns { display: flex; margin-left: 4px; }
+.tl-btn { width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 6px 0 0; border: 0; border-radius: 4px; background: transparent; color: var(--fg2); touch-action: manipulation; }
+.tl-btn[aria-pressed="true"] { color: var(--ac); }
+.tl-btn[aria-disabled="true"] { opacity: 0.35; }
+.tl-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tl-corner { position: sticky; top: 0; z-index: 6; flex: none; width: 146px; height: 43px; margin-bottom: -43px; background: var(--p1); }
+/* メインの段は切り替えが 4 つ（吸着・ミュート・表示・ロック）なので、幅を詰める */
+.tl-row-main .tl-btns { margin-left: 1px; }
+.tl-row-main .tl-btn { width: 36px; }
+/* 段の一番上と一番下の「＋」（段を足す） */
+.tl-add { position: relative; z-index: 3; flex: none; width: 100%; height: 44px; }
+.tl-add .tl-add-btn { width: 146px; padding: 0; color: var(--fg); background: var(--p3); }
+.tl-add .tl-btn:disabled { opacity: 0.4; }
+/* マーカーの印（目盛りの上。触っても目盛りの操作を邪魔しない） */
+.tl-flags { position: sticky; top: 43px; z-index: 5; flex: none; height: 0; pointer-events: none; }
+.tl-flag { position: absolute; left: 0; top: -43px; width: 8px; height: 10px; background: #e58bd0; clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); }
+.tl-flag[hidden] { display: none; }
+/* 段の色（見本） */
+.tl-row .text-clip { background: #7654a3; }
+.tl-row .voice-clip { background: linear-gradient(180deg, #9be36a 0 4px, #646c39 4px); }
+.tl-row .bgm-clip { background: #2c6e58; }
+.tl-row .photo-clip { background: #2d7480; }
+.tl-row .strip-clip { background: #3c6896; }
+.tl-row .strip-clip[data-index$="1"], .tl-row .strip-clip[data-index$="4"], .tl-row .strip-clip[data-index$="7"] { background: #46725a; }
+.tl-row .strip-clip[data-index$="2"], .tl-row .strip-clip[data-index$="5"], .tl-row .strip-clip[data-index$="8"] { background: #a1573f; }
+.tl-row .with-visuals .strip-clip { background: transparent; }
+.tl-row .text-clip, .tl-row .voice-clip, .tl-row .bgm-clip, .tl-row .photo-clip { height: 50px; margin-top: -1px; } /* 段の高さも箱の高さも、メイン（layout.css の VS-87）とそろえる */
+/* 別の段へ引っぱっている間: 行き先に写しを出し、元の箱とつまみは見えなくする（隠すと指が離れるので、透明にする） */
+.tl-ghost { top: 4px; z-index: 2; pointer-events: none; }
+.tl-lifted .selected, .tl-lifted .strip-handle { opacity: 0; }
+/* 「＋」の段と下の空いた所も、横に引くとタイムラインが動く */
+.ui2-tl-body, .ui2-tl-top { touch-action: none; }
+.ui2-tl-body.tl-scroll, .tl-scroll .tl-add, .tl-scroll .tl-add-btn { touch-action: pan-y; }
+.tl-add, .tl-add-btn { touch-action: none; }
+/* 段が入りきらないときは、帯の上でも指で縦に送れる（横はタイムラインへ） */
+.tl-scroll .tl-row .strip, .tl-scroll .tl-join { touch-action: pan-y; }
+.tl-joins { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; overflow: hidden; pointer-events: none; z-index: 2; }
+.tl-join { position: absolute; left: 0; top: calc(50% - 22px); width: 44px; height: 44px; padding: 0; border: 0; background: transparent; display: grid; place-items: center; pointer-events: auto; touch-action: none; }
+.tl-join-box { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 2px; background: var(--fg); color: var(--bg); }
+.tl-join .tl-icon { fill: currentColor; stroke: none; }
+/* 上の帯: マーカーと「上へ」「下へ」。キーフレームは右端のまま */
+.ui2-tl-top { gap: 8px; }
+/* 目盛りの左の角: 上がマーカーの移動、下が波形タイプ */
+.tl-marks, .tl-waves { display: flex; align-items: center; height: 21px; background: var(--p3); }
+.tl-marks { height: 22px; border-bottom: 1px solid var(--line); }
+.tl-side { flex: none; width: 48px; height: 100%; padding: 0; border: 0; background: transparent; color: var(--fg2); font-size: 11px; cursor: pointer; touch-action: manipulation; }
+.tl-side:disabled { opacity: 0.4; cursor: default; }
+.tl-side-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-align: center; font-size: 11px; color: var(--fg2); }
+/* 目盛りの下の段の、動画全体の音の波形 */
+.tl-wavebox { position: sticky; top: 43px; z-index: 5; flex: none; height: 0; pointer-events: none; }
+.tl-wave { position: absolute; left: 0; top: -21px; background: var(--p2); }
+/* 再生の線（1 本）と、その上の「＋」 */
+.ui2-timeline { position: relative; }
+.tl-playline { position: absolute; left: 0; top: 0; z-index: 6; width: 2px; margin-left: -1px; background: var(--ac); pointer-events: none; }
+.tl-playline[hidden], .tl-mark-btn[hidden] { display: none; }
+.tl-mark-btn { position: absolute; left: 0; top: 0; z-index: 7; width: 44px; height: 44px; margin: 0 0 0 -22px; padding: 0; border: 0; background: transparent; display: flex; justify-content: center; align-items: flex-start; touch-action: none; cursor: pointer; }
+.tl-mark-head { width: 20px; height: 18px; display: flex; justify-content: center; padding-top: 0; background: var(--ac); color: #fff; clip-path: polygon(0 0, 100% 0, 100% 68%, 50% 100%, 0 68%); }
+.tl-mark-head .tl-icon { width: 13px; height: 13px; stroke-width: 3; }
+.tl-mark-btn:disabled { opacity: 0.5; cursor: default; }
+.tl-mark-btn:focus-visible { outline: 2px solid var(--fg); }
+.tl-move { display: flex; gap: 6px; }
+.tl-move[hidden] { display: none; }
+.ui2 .tl-move .btn { padding: 0 12px; }
+.ui2-tl-top #ui2KeyBtn { margin-left: auto; }
+/* 上の帯の真ん中のつまみ: 上下に引っぱって、タイムラインとプレビューの高さを変える */
+.ui2 .tl-grip { flex: none; margin: -3px auto; width: 96px; height: 44px; padding: 0; border: 0; background: transparent; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; touch-action: none; cursor: ns-resize; }
+.tl-grip i { width: 40px; height: 3px; border-radius: 2px; background: var(--fg2); }
+.tl-grip:focus-visible { outline: 2px solid var(--fg); }
+.work.ui2.no-edit .tl-grip { display: none; }
+/* 左と右の欄が両方開いて狭いときは、字が重ならない幅にして、横に送れるようにする */
+.work.ui2.props-open:has(#below:not([data-view=""])) .ui2-tools { grid-template-columns: repeat(11, minmax(52px, 1fr)); overflow-x: auto; scrollbar-width: none; }
+/* 段の境目の細い線: キーフレームのボタンの列 / 目盛り（マーカー）/ 波形 / 段。キーフレームの行どうしにも引く */
+.ui2-tl-top { border-bottom: 1px solid var(--edge); }
+.tl-marks { border-bottom-color: var(--edge); }
+.tl-corner { border-right: 1px solid var(--edge); box-sizing: border-box; box-shadow: 0 1px 0 var(--edge); }
+.tl-wave { box-shadow: 0 -1px 0 var(--edge), 0 1px 0 var(--edge); }
+.kf-row { border-top: 1px solid var(--edge); box-sizing: border-box; }
