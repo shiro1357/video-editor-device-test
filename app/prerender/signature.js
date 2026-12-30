@@ -38,7 +38,7 @@ export function signatureOf(playlist, range) {
   const pictures = (/** @type {any} */ list) => (list || []).filter(inside).map((/** @type {any} */ c) => pictureOf(c, startUs, endUs));
   const texts = (/** @type {any} */ tracks) => (tracks || []).map((/** @type {any} */ t) => ({ ...t, clips: t.clips.filter(inside) })).filter((/** @type {any} */ t) => t.clips.length);
   return JSON.stringify([PRERENDER_SPEC, range.startFrame, range.endFrame, endUs, playlist.frameRate.num, playlist.frameRate.den, playlist.width, playlist.height, playlist.fit || '', playlist.background || '',
-    pictures(playlist.clips), pictures(playlist.overlays), texts(playlist.textTracks), texts(playlist.belowTextTracks), playlist.tachie || []]);
+    pictures(playlist.clips), pictures(playlist.overlays), texts(playlist.textTracks), texts(playlist.belowTextTracks), playlist.tachie || [], ...(playlist.compounds ? [playlist.compounds] : [])]);
 }
 
 /** その時刻に重なっている絵の数（場面と、重ねた物。文字と音は数えない。ボタンの「推奨」「必要」に使う）。 @param {any} playlist @param {number} frame */

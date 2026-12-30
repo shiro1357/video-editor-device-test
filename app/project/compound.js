@@ -1,5 +1,6 @@
 // 番号 16（v1.16: コンパウンド = まとまり）の決まり。純粋な関数。仕様: docs/design/project-model-v1.16.md
-// Sequence の compounds: [{ id, clipIds }]。中身の形は変えないので、再生と書き出しは変わらない。
+// Sequence の compounds: [{ id, clipIds, transform?, look? }]。中身の形は変えない。
+// transform と look は、まとまり全体にかける見せ方（まとめた絵を 1 枚にしてから当てる）。無ければ、再生と書き出しは変わらない。
 import { allClips, deriveId } from './linked-audio.js';
 
 /** @param {any} seq @returns {{id: string, clipIds: string[]}[]} */
@@ -7,6 +8,11 @@ export const compoundsOf = seq => (seq && Array.isArray(seq.compounds) ? seq.com
 
 /** まとまりに入れられる物（動画の組の音は、映像についていくので入れない）。 @param {any} c */
 export const canJoin = c => !(c.kind === 'audio' && c.linkedGroupId !== undefined);
+
+/** まとまり全体の見せ方の既定の値（書かないのと同じ）。 */
+export const COMPOUND_TRANSFORM = Object.freeze({ positionX: 0, positionY: 0, scaleX: 1, scaleY: 1, rotationDeg: 0, opacity: 1 });
+/** まとまり全体に付けられる見た目の項目。 */
+export const COMPOUND_LOOK_KEYS = Object.freeze(['color', 'blur', 'mosaic', 'effects', 'blendMode', 'flipHorizontal', 'flipVertical']);
 
 /** 使っているか。 @param {any} project */
 export const usesCompounds = project => (project?.sequences || []).some((/** @type {any} */ s) => compoundsOf(s).length > 0);

@@ -23,7 +23,7 @@ import { neededOverlayKeys, overlaysAtTime } from './overlay-at.js';
 import { frameToUs, usToFrame } from '../edit-core/frame-grid.js';
 import { splitTextMotion } from './text-check.js';
 import { tachie } from '../tachie/shared.js';
-import { motionKey, needsGpu, paintBelowTexts, paintTextsWithMotion } from './look-scene.js';
+import { motionKey, needsGpu, paintBelowTexts, paintTextsWithMotion, splitCompoundTexts } from './look-scene.js';
 import { OVERLAY_VIDEO_LIMIT } from './playlist.js';
 import { nextPrepare } from './window-plan.js';
 import { createPrerendered } from './prerendered.js';
@@ -224,8 +224,16 @@ export function createVideoEngine(o) {
   function belowLayers(tUs) {
     const groups = belowFor(tUs);
     drawnBelow = groups.flatMap(x => x.texts);
+    const open = groups.map(x => ({ ...x, texts: splitCompoundTexts(playlist, x.texts).rest })).filter(x => x.texts.length);
     const people = tachie.layers(tachiePool, { width: canvas.width, height: canvas.height }, playlist, atOf(tUs), () => createScratch(canvas));
-    try { return [...people, ...paintBelowTexts(belowPool, { width: canvas.width, height: canvas.height }, playlist, /** @type {any} */ (o.texts), groups, atOf(tUs), () => createScratch(canvas))]; } catch (e) { if (!textFailed && o.onTextError) o.onTextError(e); textFailed = true; return people; }
+    try { return [...people, ...paintBelowTexts(belowPool, { width: canvas.width, height: canvas.height }, playlist, /** @type {any} */ (o.texts), open, atOf(tUs), () => createScratch(canvas))]; } catch (e) { if (!textFailed && o.onTextError) o.onTextError(e); textFailed = true; return people; }
+  }
+  /** 文字を描く canvas（コンパウンドの中の文字） @type {any[]} */ const compoundPool = [];
+  /** コンパウンドの中の文字を、まとまりごとに透明の canvas へ描く。 @param {number} tUs */
+  function compoundTexts(tUs) {
+    if (!playlist.compounds) return [];
+    const { groups } = splitCompoundTexts(playlist, [...textsFor(tUs), ...belowFor(tUs).flatMap(x => x.texts)]);
+    try { return paintBelowTexts(compoundPool, { width: canvas.width, height: canvas.height }, playlist, /** @type {any} */ (o.texts), groups, atOf(tUs), () => createScratch(canvas)); } catch (e) { if (!textFailed && o.onTextError) o.onTextError(e); textFailed = true; return []; }
   }
   /** 指で動かしている間・つまみの途中の、重ねた写真の見本 @type {{clipId: string, transform: any}|null} */ let previewOverlay = null;
   /** 最後に描いた、重ねた写真 @type {readonly any[]} */ let drawnOverlays = [];
@@ -284,15 +292,16 @@ export function createVideoEngine(o) {
   function paintTexts(tUs) {
     drawnUs = tUs; drawnTexts = textsFor(tUs);
     tachie.paintOver(g, { width: canvas.width, height: canvas.height }, playlist, atOf(tUs));
-    if (!drawnTexts.length) return;
-    try { paintTextsWithMotion(g, { width: canvas.width, height: canvas.height }, playlist, /** @type {any} */ (o.texts), drawnTexts, atOf(tUs), () => textScratch || (textScratch = createScratch(canvas)), () => textCast || (textCast = createScratch(canvas))); } catch (e) { if (!textFailed && o.onTextError) o.onTextError(e); textFailed = true; }
+    const texts = splitCompoundTexts(playlist, drawnTexts).rest;
+    if (!texts.length) return;
+    try { paintTextsWithMotion(g, { width: canvas.width, height: canvas.height }, playlist, /** @type {any} */ (o.texts), texts, atOf(tUs), () => textScratch || (textScratch = createScratch(canvas)), () => textCast || (textCast = createScratch(canvas))); } catch (e) { if (!textFailed && o.onTextError) o.onTextError(e); textFailed = true; }
   }
 
   /** @param {number} tUs */
   function paintBlack(tUs) {
     fitCanvas();
-    const overlays = gpu ? overlaysFor(tUs) : [], belowTexts = gpu ? belowLayers(tUs) : [];
-    if (overlays.length || belowTexts.length) { drawnOverlays = overlays; paintLooks({ atUs: atOf(tUs), overlays, belowTexts }); }
+    const overlays = gpu ? overlaysFor(tUs) : [], belowTexts = gpu ? belowLayers(tUs) : [], inCompound = gpu ? compoundTexts(tUs) : [];
+    if (overlays.length || belowTexts.length || inCompound.length) { drawnOverlays = overlays; paintLooks({ atUs: atOf(tUs), overlays, belowTexts, compoundTexts: inCompound }); }
     else { g.fillStyle = fillOf(playlist); g.fillRect(0, 0, canvas.width, canvas.height); paintOverlays(tUs); }
     drawnMotion = motionOf(tUs, -1);
     paintTexts(tUs);
@@ -322,7 +331,7 @@ export function createVideoEngine(o) {
     drawnBright = brightOf(clipIndex, tUs); drawnMix = mix;
     if (gpu) {
       drawnOverlays = overlaysFor(tUs);
-      paintLooks({ atUs: atOf(tUs), scene: { clip: playlist.clips[clipIndex], picture: f }, under: under ? { clip: playlist.clips[under.clipIndex], picture: under.frame } : null, mix, overlays: drawnOverlays, belowTexts: belowLayers(tUs) });
+      paintLooks({ atUs: atOf(tUs), scene: { clip: playlist.clips[clipIndex], picture: f }, under: under ? { clip: playlist.clips[under.clipIndex], picture: under.frame } : null, mix, overlays: drawnOverlays, belowTexts: belowLayers(tUs), compoundTexts: compoundTexts(tUs) });
     } else {
       if (mix === null || !under) paintScene(g, canvas, f, tUs, clipIndex);
       else {

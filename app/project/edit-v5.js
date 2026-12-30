@@ -154,6 +154,13 @@ export function createEditV5(kit) {
     const { draft, seq } = open(project, input.migration);
     const { clip } = findPicture(seq, input.clipId);
     const before = JSON.stringify(clip);
+    applyLook(clip, input);
+    requireChange(clip, before);
+    return { project: finishInput(draft), clipId: clip.id };
+  }
+
+  /** 見た目の変更を重ねる（場面・重ねた物と、コンパウンド全体で同じ決まり）。 @param {any} clip look を持つ入れ物 @param {{look: Record<string, any>|null}} input */
+  function applyLook(clip, input) {
     if (input.look === null) delete clip.look;
     else {
       requireKeys(input.look, ['flipHorizontal', 'flipVertical', 'blendMode', ...LOOK_OBJECTS]);
@@ -174,8 +181,6 @@ export function createEditV5(kit) {
       }
       if (Object.keys(look).length) clip.look = look; else delete clip.look;
     }
-    requireChange(clip, before);
-    return { project: finishInput(draft), clipId: clip.id };
   }
 
   /**
@@ -983,9 +988,9 @@ export function createEditV5(kit) {
 
   // ---------------------------------------------------------------- コピー・貼付け・複製
 
-  /** 2 つ以上を写したまとまり（元の ID の一覧）。 @param {any} seq @param {Set<string>} ids */
+  /** 2 つ以上を写したまとまり（元の ID の一覧と、全体の見せ方）。 @param {any} seq @param {Set<string>} ids */
   function compoundCopy(seq, ids) {
-    const list = compoundsOf(seq).map(g => g.clipIds.filter(id => ids.has(id))).filter(g => g.length > 1);
+    const list = compoundsOf(seq).map(g => ({ ...copy(g), clipIds: g.clipIds.filter(id => ids.has(id)) })).filter(g => g.clipIds.length > 1).map(({ id: _, ...g }) => g);
     return list.length ? { compounds: list } : {};
   }
 
@@ -1057,8 +1062,11 @@ export function createEditV5(kit) {
       idMap[e.clip.id] = /** @type {string} */ (id);
     }
     for (const g of Array.isArray(board.compounds) ? board.compounds : []) {
-      const next = g.map((/** @type {string} */ id) => idMap[id]).filter(Boolean);
-      if (next.length > 1) addCompound(seq, next);
+      // 前に保存したクリップは、ID の一覧だけを持つ
+      const old = Array.isArray(g), next = (old ? g : g.clipIds).map((/** @type {string} */ id) => idMap[id]).filter(Boolean);
+      if (next.length < 2) continue;
+      const id = addCompound(seq, next);
+      if (!old) Object.assign(seq.compounds.find((/** @type {any} */ x) => x.id === id), copy({ ...(g.transform ? { transform: g.transform } : {}), ...(g.look ? { look: g.look } : {}) }));
     }
     const scenes = board.items.filter((/** @type {any} */ e) => e.kind === 'main'), items = board.items.filter((/** @type {any} */ e) => e.kind !== 'main');
     const images = items.filter((/** @type {any} */ e) => e.clip.kind === 'image').length;
@@ -1488,7 +1496,7 @@ export function createEditV5(kit) {
       deleteSelection, moveSelection, moveToHead, pasteClips, duplicateClips, freezeFrame, removeSilence,
       setKeyframes, setKeyframeLoop, setReverse, addRegionCover, removeRegionCover,
       ...createCurveCommands({ fail, open, requireKeys, findAny, resizeScene, resizeItem, v2, setItemSpeed }),
-      ...createCompoundCommands({ fail, open, finishInput, requireKeys, findAny }),
+      ...createCompoundCommands({ fail, open, finishInput, requireKeys, requireChange, findAny, applyLook, v2, setItemSpeed, speedInput, begin, collapse, grid, placeClip, mainTrack }),
       ...createNoiseCommands({ fail, open, finishInput, requireKeys, requireChange, findAny }),
       ...createReplaceCommands({ fail, open, finishInput, requireKeys, findPicture, mainTrack, useAsset, commands, unfold, shadowOf, overlayClips, limits })
     },
