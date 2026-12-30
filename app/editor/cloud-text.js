@@ -124,7 +124,7 @@ export const noticeText = n => (n.copies || n.missing ? '送ったときに、�
   + (n.gone ? '前に合わせた版がドライブから消えていたため（古い版は自動で消えます）、間に別の端末の保存が無かったかを確かめられませんでした。ほかの端末でも編集していたら、その端末の内容を確かめてください。次からは、また確かめます。' : '');
 
 /** @param {number|null} b */
-const size = b => (b === null ? '大きさ不明' : b < 1e6 ? Math.max(1, Math.round(b / 1000)) + ' KB' : (b / 1e6).toFixed(1) + ' MB');
+const size = b => (b === null ? 'サイズ不明' : b < 1e6 ? Math.max(1, Math.round(b / 1000)) + ' KB' : (b / 1e6).toFixed(1) + ' MB');
 /** 一覧の 1 行（日時・大きさ・印）。 @param {any} e @param {{linkId: string|null, projectId: string|null}} v @param {number} nowMs */
 export function entryText(e, v, nowMs) {
   const t = e.modifiedAt === null ? NaN : Date.parse(e.modifiedAt);

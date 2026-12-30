@@ -118,3 +118,17 @@
 /* 折りたたみの余白の分だけ狭くなるので、曲線の点の押す所が 44px を下回らないように少し広げる */
 .ui2-fold .kf-curve-box { width: calc(100% + 8px); margin-inline: -4px; }
 .ui2-fold #speedCurve { margin-top: 0; padding-top: 0; border-top: 0; }
+
+/* ---- iPad のホーム画面から開いたとき ---- */
+/* 下の余白（ホームの線をよける分）は控えめにする。全部あけると空白が目立ち、詰めすぎるとボタンが押しにくい。10px は「実験的な初期値」 */
+.work.ui2, .work.ui2.no-edit { padding-bottom: min(env(safe-area-inset-bottom), 10px); }
+/* 画面の高さが足りなく知らされたとき（screen-fit.js）は、足りない分だけ下へ伸ばす */
+.safe-probe { position: absolute; left: 0; top: 0; width: 0; height: env(safe-area-inset-top); visibility: hidden; pointer-events: none; }
+html.screen-gap { height: calc(100% + var(--app-gap)); }
+html.screen-gap .work.ui2, html.screen-gap .work.ui2.no-edit { height: calc(100dvh + var(--app-gap)); }
+html.screen-gap .ui2 .ui2-drawer[data-view="list"], html.screen-gap .ui2 .ui2-drawer[data-view="list"] > .home-new:not([hidden]),
+html.screen-gap .ui2-preview.vs77-full, html.screen-gap .rn-screen { bottom: calc(-1 * var(--app-gap)); }
+/* 一覧の下の「新規プロジェクト」も、伸ばした分だけ下げる（画面の下の端からは 34px ほど離れる） */
+html.screen-gap .ui2 .home-head .pj-new { bottom: calc(24px + min(env(safe-area-inset-bottom), 10px) - var(--app-gap)); }
+/* 時計の所の下にページが入る開き方では、iOS が上の端をぼかす。同じ色の不透明な帯を置くと、ぼかしがかからない（高さが 0 の端末では出ない） */
+body::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: env(safe-area-inset-top); background: var(--bg); z-index: 1000; pointer-events: none; }

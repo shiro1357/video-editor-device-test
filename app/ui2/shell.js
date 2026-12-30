@@ -81,8 +81,8 @@ $('ui2Drive').addEventListener('click', () => {
 
 // ---- エクスポート: 今の「動画を書き出す」の欄を開く ----
 $('ui2Export').addEventListener('click', () => {
+  if ($('ex2Section')) return; // 新しい書き出し画面（全画面。VS-70、ui2/export-screen.js）が受け持つ
   openDrawer('export');
-  if ($('ex2Section')) { drawer.scrollTop = 0; return; } // 新しい書き出し画面（VS-70、ui2/export-screen.js）が受け持つ
   if ($('exportPlan').hidden && !$('videoExportBtn').disabled) $('videoExportBtn').click();
   drawer.scrollTop = 0;
 });
@@ -192,6 +192,8 @@ function dressTimeline() {
   for (const e of d.querySelectorAll('#info, .row, small')) e.style.display = 'none';
   Object.assign(d.body.style, { maxWidth: 'none', padding: '0', touchAction: 'manipulation' });
   root.style.overscrollBehavior = 'none';
+  // 枠の中にも、時計の所をよける余白が付くことがある（iPad のホーム画面から開いたとき）。43px の枠で再生の線と目盛りが切れるので、なくす
+  root.style.padding = '0';
   const card = d.querySelector('.card');
   Object.assign(card.style, { padding: '0', margin: '0', borderRadius: '0' });
   // タイムラインは、大きさが変わったときに色を読み直す

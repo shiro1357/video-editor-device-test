@@ -8,6 +8,7 @@ import { createLinkPair, fitSize } from './link-pair.js';
 import { dress } from './cards.js';
 import { DEFAULT_DESTINATION, DESTINATIONS } from '../cloud-store/destinations.js';
 import { isBackgroundColor } from '../project/background.js';
+import { NAME_LIMIT } from '../edit-store/constants.js';
 
 /** 比率の一覧（横 : 縦）。 */
 export const RATIOS = Object.freeze([[16, 9], [9, 16], [1, 1], [4, 3], [4, 5], [1.85, 1], [2, 1], [2.35, 1], [2.39, 1]]);
@@ -47,6 +48,30 @@ export function outsideCounts(s) {
   return { texts, photos };
 }
 
+/** 新規プロジェクトのコマの速さの選び方（null は 1 本目の動画に合わせる） */
+const FRAME_RATES = Object.freeze([null, 24, 30, 60]);
+/** 前回「新規プロジェクト」で作った時の設定を覚える鍵（この端末の localStorage。名前は覚えない） */
+export const LAST_NEW_KEY = 'new-project-last';
+
+/**
+ * 覚えた文字列から、新規プロジェクトの初めの設定を作る。無い・読めない・使えない値は、その項目だけ初めの値。名前は毎回空。
+ * @param {string|null} text
+ */
+export function firstNewSettings(text) {
+  /** @type {any} */ let last = null;
+  try { last = JSON.parse(text || 'null'); } catch (_) { /* 壊れていたら、初めの値 */ }
+  last = last || {};
+  const ratio = Array.isArray(last.ratio) && RATIOS.find(r => r[0] === last.ratio[0] && r[1] === last.ratio[1]) || null;
+  const custom = !ratio && last.custom && isCustomSize(last.custom.width, last.custom.height) ? { width: last.custom.width, height: last.custom.height } : null;
+  return {
+    name: '', ratio, custom,
+    fit: last.fit === 'cover' ? 'cover' : 'contain',
+    background: last.background === 'transparent' || isBackgroundColor(last.background) ? last.background : 'black',
+    frameRate: FRAME_RATES.includes(last.frameRate) ? /** @type {number|null} */ (last.frameRate) : null,
+    destination: DESTINATIONS.some(d => d.id === last.destination) ? /** @type {string} */ (last.destination) : DEFAULT_DESTINATION
+  };
+}
+
 // ---- ここから画面 ----
 if (typeof document !== 'undefined') start();
 
@@ -63,7 +88,7 @@ function start() {
   const open = (/** @type {string} */ view) => { const d = $('below'); if (d.dataset.view !== view) /** @type {any} */ (document.querySelector('[data-open="' + view + '"]')).click(); };
 
   /** 次に始める編集の設定。null は「新規プロジェクト」をしていない。ratio が null なら動画に合わせる（カスタムは custom） */
-  let next = /** @type {{ratio: readonly number[]|null, custom: {width: number, height: number}|null, fit: string, background: string, frameRate: number|null, destination: string}|null} */ (null);
+  let next = /** @type {{name: string, ratio: readonly number[]|null, custom: {width: number, height: number}|null, fit: string, background: string, frameRate: number|null, destination: string}|null} */ (null);
   /** 「始める」を押した時点の編集の目印。null は押していない @type {{mark: object|null}|null} */ let armed = null;
 
   // ---- 設定の欄 ----
@@ -114,9 +139,9 @@ function start() {
   const rate = make('p', 'pj-value'); rate.id = 'pjRate';
   // 新規のときだけ選べる（見本の HomeNew と同じ並び。null は 1 本目の動画に合わせる）
   const rateRow = make('div', 'bx-buttons pj-rates'); rateRow.setAttribute('role', 'group'); rateRow.setAttribute('aria-label', 'フレームレート');
-  const rateButtons = [[null, '動画と同じ'], [24, '24'], [30, '30'], [60, '60']].map(([fps, label]) => {
-    const b = button('pjFps-' + (fps || 'video'), /** @type {string} */ (label));
-    b.addEventListener('click', () => { if (next) { next.frameRate = /** @type {number|null} */ (fps); drawn = ''; } });
+  const rateButtons = FRAME_RATES.map(fps => {
+    const b = button('pjFps-' + (fps || 'video'), fps ? String(fps) : '動画と同じ');
+    b.addEventListener('click', () => { if (next) { next.frameRate = fps; drawn = ''; } });
     rateRow.append(b);
     return { b, fps };
   });
@@ -125,7 +150,14 @@ function start() {
   const actions = make('div', 'bx-buttons'); actions.id = 'pjNewActions';
   const pickMedia = button('pjPickMedia', '作成する（素材を選ぶ）', 'main'), cancel = button('pjCancel', 'やめる');
   actions.append(pickMedia, cancel);
-  panel.append(head, note, ratios, sizeText, customBox, make('h3', '', '画面への合わせ方'), fitRow, make('h3', '', '背景'), bgRow, colorRow, bgNote, rateHead, rateRow, rate, outside, actions);
+  // 名前（新規のときだけ。空なら「編集」）
+  const nameBox = make('div', 'pj-name');
+  const nameLabel = make('label', '', 'プロジェクト名'); nameLabel.htmlFor = 'pjName';
+  const nameInput = make('input'); nameInput.type = 'text'; nameInput.id = 'pjName'; nameInput.maxLength = NAME_LIMIT; nameInput.autocomplete = 'off'; nameInput.placeholder = '名前を入れる';
+  nameInput.addEventListener('input', () => { if (next) next.name = nameInput.value; });
+  nameInput.addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter' && !e.isComposing) nameInput.blur(); });
+  nameBox.append(nameLabel, nameInput);
+  panel.append(head, nameBox, note, ratios, sizeText, customBox, make('h3', '', '画面への合わせ方'), fitRow, make('h3', '', '背景'), bgRow, colorRow, bgNote, rateHead, rateRow, rate, outside, actions);
   settings.querySelector('h2').after(panel);
   // 保存先（プロジェクトごと）。新規のときに選び、あとから変えることもできる
   const destHead = make('h3', '', '保存先');
@@ -177,7 +209,7 @@ function start() {
     if (ratioLink.linked()) want = fitSize(key, /** @type {number} */ (part[key]), ratioLink.ratio(now.width, now.height), { min: CUSTOM_SIDE_MIN, max: CUSTOM_SIDE_MAX, pixels: CUSTOM_PIXELS_MAX }); // 比を保って、使える大きさに収める
     want.width = 2 * Math.round(want.width / 2); want.height = 2 * Math.round(want.height / 2);
     drawn = '';
-    if (!isCustomSize(want.width, want.height)) { say('その大きさは使えません（' + CUSTOM_SIDE_MIN + '〜' + CUSTOM_SIDE_MAX + ' の偶数で、縦×横は ' + CUSTOM_PIXELS_MAX.toLocaleString('en-US') + ' 画素まで）。'); return; }
+    if (!isCustomSize(want.width, want.height)) { say('その解像度は使えません（' + CUSTOM_SIDE_MIN + '〜' + CUSTOM_SIDE_MAX + ' の偶数で、縦×横は ' + CUSTOM_PIXELS_MAX.toLocaleString('en-US') + ' 画素まで）。'); return; }
     if (next) { next.custom = want; next.ratio = null; } else change(want);
   }
   asVideo.addEventListener('click', () => { if (next) { next.ratio = null; next.custom = null; customOpen = false; drawn = ''; } });
@@ -198,8 +230,30 @@ function start() {
   const newButton = button('pjNewBtn', '＋ 新規プロジェクト', 'main pj-new');
   $('libraryNewBtn').after(newButton); // 前からある「新しく作る」は project.css で隠す
   const cancelNew = () => { next = null; armed = null; customOpen = false; colorOpen = false; drawn = ''; };
-  newButton.addEventListener('click', () => { cancelNew(); next = { ratio: null, custom: null, fit: 'contain', background: 'black', frameRate: null, destination: DEFAULT_DESTINATION }; });
-  cancel.addEventListener('click', cancelNew);
+  const readLast = () => { try { return localStorage.getItem(LAST_NEW_KEY); } catch (_) { return null; } };
+  newButton.addEventListener('click', () => {
+    cancelNew();
+    next = firstNewSettings(readLast());
+    colorOpen = isBackgroundColor(next.background);
+    nameInput.value = '';
+  });
+  /** 右の欄を外へ滑らせてから、やめる（project-home.css の home-slide-out）。動きを出さないときは、すぐ */
+  cancel.addEventListener('click', () => {
+    const side = $('homeNew');
+    if (!side || panel.parentNode !== side || matchMedia('(prefers-reduced-motion: reduce)').matches) { cancelNew(); return; }
+    const closing = next;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      side.classList.remove('closing'); side.removeEventListener('animationend', ended);
+      if (next === closing) cancelNew();
+    };
+    const ended = (/** @type {Event} */ e) => { if (e.target === side) finish(); };
+    side.addEventListener('animationend', ended);
+    setTimeout(finish, 500); // 動きの終わりが知らされないとき
+    side.classList.add('closing');
+  });
   pickMedia.addEventListener('click', async () => {
     const want = next;
     pickMedia.disabled = true;
@@ -212,7 +266,7 @@ function start() {
   document.addEventListener('click', e => {
     const id = e.target instanceof Element ? e.target.closest('button')?.id : undefined;
     // 保存先は、編集が開く前に知らせる（開いてからだと、ドライブに送り始めることがある）
-    if (id === 'startBtn' || id === 'startGoBtn') cloud()?.armNew(next ? next.destination : null);
+    if (id === 'startBtn' || id === 'startGoBtn') { cloud()?.armNew(next ? next.destination : null); v5().nameNext(next ? next.name : null); }
     if (!next || !id) return;
     if (id === 'startBtn' || id === 'startGoBtn') armed = { mark: page().get()?.mark || null };
     else if (['resumeBtn', 'previousBtn', 'openFileBtn', 'startResumeBtn', 'startFileBtn', 'startDriveBtn', 'cloudListBtn'].includes(id) || e.target instanceof Element && e.target.closest('.library-open, #cloudList')) cancelNew();
@@ -221,6 +275,7 @@ function start() {
   async function applyNext(/** @type {any} */ e) {
     const want = /** @type {NonNullable<typeof next>} */ (next), s = e.session;
     cancelNew();
+    try { const { name: _, ...keep } = want; localStorage.setItem(LAST_NEW_KEY, JSON.stringify(keep)); } catch (_) { /* 覚えられなくても、作れる */ }
     const b = base(s);
     const size = want.custom || (want.ratio ? sizeForRatio(want.ratio, b.long, b.short) : s.size);
     const now = { ...s.size, ...fitOf(s) }, all = { width: size.width, height: size.height, fit: want.fit, background: want.background };
@@ -265,6 +320,7 @@ function start() {
     setText(destNote, DESTINATIONS.find(d => d.id === destination)?.ready === false ? 'NAS はまだ準備中です。この端末にだけ保存し、ドライブには送りません。' : 'ドライブに送るのは、「ドライブ」の欄で使い始めているときだけです。');
     asVideo.hidden = !next;
     actions.hidden = !next;
+    nameBox.hidden = !next;
     let size = /** @type {{width: number, height: number}|null} */ (null);
     if (next) size = next.custom; else size = s.size;
     const matched = !s ? (next && next.ratio ? ratioName(next.ratio) : '') : RATIOS.map(ratioName).find((n, i) => { const x = sizeForRatio(RATIOS[i], base(s).long, base(s).short); return x.width === s.size.width && x.height === s.size.height; }) || '';
@@ -272,7 +328,7 @@ function start() {
     ratioButtons.forEach((b, i) => press(b, !custom && ratioName(RATIOS[i]) === matched));
     press(customButton, custom);
     press(asVideo, !!next && !next.ratio && !next.custom);
-    setText(sizeText, size ? '大きさ ' + size.width + ' × ' + size.height : next && next.ratio ? '大きさは、1 本目の動画の大きさに合わせて決まります。' : '大きさは、1 本目の動画と同じになります。');
+    setText(sizeText, size ? '解像度 ' + size.width + ' × ' + size.height : next && next.ratio ? '解像度は、1 本目の動画に合わせて決まります。' : '解像度は、1 本目の動画と同じになります。');
     customBox.hidden = !custom;
     if (custom && size) { width.set(size.width); height.set(size.height); }
     press(fitContain, now.fit === 'contain'); press(fitCover, now.fit === 'cover');

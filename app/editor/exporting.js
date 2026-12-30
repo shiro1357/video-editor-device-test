@@ -6,7 +6,7 @@ import { createExportPanel, usesUnknownColor } from './export-panel.js';
 import { messageFor } from './messages.js';
 
 /** 書き出しの部品を作る。返すのは書き出しの欄（export-panel.js）。 @param {any} page @param {any} deps 画面の道具（page.js の関数）と、置き場・記録の係 */
-export function createExporting(page, { $, setText, say, refresh, refuse, exclusive, commitText, dragging, stopPlayback, noteView, loadPlaylist, cloud, stripVisuals, exportStore, exportLog }) {
+export function createExporting(page, { $, setText, say, refresh, refuse, exclusive, commitText, dragging, stopPlayback, noteView, loadPlaylist, showFrame, cloud, stripVisuals, exportStore, exportLog }) {
   /** 解読器を手放すときに、全部のクリップを後ろへずらす量。先頭が長い隙間になり、読み手もコマも要らなくなる（次のクリップの準備も始まらない長さ）。 */
   const PARK_US = 10000000;
   const playlistOf = (/** @type {any} */ e) => anyProjectToPlaylist(e.session.project, { sourceKeyOf: a => a.id });
@@ -47,5 +47,7 @@ export function createExporting(page, { $, setText, say, refresh, refuse, exclus
   const exportPanel = createExportPanel({ $, store: exportStore, log: exportLog, run: exportVideo, createOpener: mediaSourceOpener, getTesting, getTexts, getPlan });
 
   // screen: 新しい画面の書き出し（VS-70）の窓口。止め方・戻し方・置き場・記録は、今の書き出しと同じものを使う
-  return { ...exportPanel, screen: { run: exportVideo, getPlan, getTesting, getTexts, createOpener: mediaSourceOpener, store: exportStore, log: exportLog } };
+  /** 書き出し画面のプレビュー: 再生位置をそのコマへ。 @param {number} frame */
+  const seek = frame => { if (page.ed && !page.exporting && page.ed.bridge.follow(frame)) showFrame(frame); };
+  return { ...exportPanel, screen: { seek, run: exportVideo, getPlan, getTesting, getTexts, createOpener: mediaSourceOpener, store: exportStore, log: exportLog } };
 }

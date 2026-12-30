@@ -29,3 +29,9 @@
 /* 保存先（プロジェクトごと）。狭い欄では縦に並べる */
 #pjDestination { flex-wrap: wrap; }
 #pjDestination .btn { flex: 1 0 auto; white-space: nowrap; }
+
+/* 新規プロジェクトの名前の欄 */
+.pj .pj-name { display: grid; gap: 4px; margin: 6px 0 2px; }
+.pj .pj-name[hidden] { display: none; }
+.pj .pj-name label { font-weight: 700; }
+.pj .pj-name input { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 10px; font-size: 16px; color: var(--fg); background: var(--bg); border: 1px solid var(--edge); border-radius: 6px; }

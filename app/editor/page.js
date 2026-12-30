@@ -28,6 +28,7 @@ import { createCloudLog } from './cloud-log.js';
 import { createCloudPanel } from './cloud-panel.js';
 import { createCloudSettings } from './cloud-settings.js';
 import { createDesktopInput, dropKind } from './desktop.js';
+import { clipIn, insertBefore } from './place.js';
 import { createDriveMediaPanel } from './drive-media-panel.js';
 import { createLibrarySyncPanel } from '../ui2/library-sync-panel.js';
 import { createExportLog } from './export-log.js';
@@ -104,6 +105,8 @@ const page = {
   picks: [],
   /** もう一度押すのを待っている操作 @type {''|'start'|'file'|'take'|'close'} */
   confirming: '',
+  /** 「新規プロジェクト」で入れた名前（無ければ null。ui2/project-panel.js が入れる） @type {string|null} */
+  newName: null,
   /** 1 回目に押したときの、枠の様子（confirming と対） @type {any} */
   seen: null,
   /** 動画の「消す」を 1 回押したあと（もう一度押すのを待っている・消せない理由を見せている） @type {{id: string, kind: 'editing'|'slot'|'unknown'|'free', stamp: string, project: any}|null} */
@@ -497,7 +500,7 @@ const { hasEdit, seenSlots, askAgain, claim, beginOpening, endOpening, refreshSl
 const { refreshList, showColorNote, onStart, onAppend } = createMaterialsPanel(page, { $, setText, say, refresh, redraw, refuse, command, exclusive, leaveText, headFrame, useImage, useBgm, mediaStore, editStore, lastEdit, stripVisuals, newMaterials, newId, pageId, editing, openFailures, hasEdit, askAgain, claim, startAsCurrent, firstPicture, beginOpening, endOpening, onNewProject: id => cloud.startingNew(id) });
 
 // ---- 動画の書き出し（exporting.js） ----
-const exportPanel = createExporting(page, { $, setText, say, refresh, refuse, exclusive, commitText, dragging, stopPlayback, noteView, loadPlaylist, cloud, stripVisuals, exportStore, exportLog });
+const exportPanel = createExporting(page, { $, setText, say, refresh, refuse, exclusive, commitText, dragging, stopPlayback, noteView, loadPlaylist, showFrame: f => showFrame(f), cloud, stripVisuals, exportStore, exportLog });
 
 // ---- 編集の一覧（library-panel.js、VS-38） ----
 const library = createEditLibrary({ backend: createIdbBackend(), newToken: newId, newId: () => 'project-' + newId(), otherScreen: () => editingElsewhere(navigator.locks, pageId), pickUp: () => pickUp() });
@@ -664,12 +667,36 @@ async function dropOne(f) {
   const top = $('message');
   return top.textContent && !top.classList.contains('note') ? top.textContent : null;
 }
-/** @param {File[]} files */
-function onDropFiles(files) {
+/**
+ * タイムラインの上に落とされたファイルを、取り込んで、落とした段・時刻から順に置く。
+ * @param {File} f @param {import('./place.js').PlacePlan} plan @returns {Promise<{why: string|null, next: import('./place.js').PlacePlan}>} next: 次のファイルを置く所
+ */
+async function dropPlaced(f, plan) {
+  const kind = dropKind(f), e = page.ed;
+  if (!kind) return { why: messageFor('DROP_UNSUPPORTED'), next: plan };
+  if (!e) return { why: null, next: plan };
+  say(null);
+  const got = await importMedia(f, kind);
+  if (!got) { say($('importText').textContent); return { why: $('importText').textContent, next: plan }; }
+  await refreshList();
+  const ready = await prepareMaterial(got.entry.id), placed = ready && placeNow(ready, plan);
+  if (!placed) return { why: $('message').textContent || 'この位置には置けませんでした。素材は「メディア」にあります。', next: plan };
+  const c = clipIn(e.session.project, placed.clipId);
+  // メインは、今置いた場面の次の境目。段は、今置いた物のすぐ後ろ
+  return { why: null, next: { row: placed.row, startUs: placed.row === 'main' ? c.timelineEndUs : c.timelineEndUs } };
+}
+/** @param {File[]} files @param {{x: number, y: number}} [at] 落とした所（画面の座標） */
+function onDropFiles(files, at) {
   if (page.exporting || page.busy || page.switching || page.opening) { say(messageFor('DROP_BUSY')); return; }
+  // タイムラインの上で、編集があり、素材の選び直しを待っていなければ、落とした所に置く
+  /** @type {any} */ let plan = at && page.ed && !page.waiting ? /** @type {any} */ (window).__ui2Place?.planAt(at.x, at.y) : null;
   void exclusive(async () => {
     /** @type {string[]} */ const failures = [];
-    for (const f of files) { const why = await dropOne(f); if (why) failures.push(why); }
+    for (const f of files) {
+      let why;
+      if (plan) ({ why, next: plan } = await dropPlaced(f, plan)); else why = await dropOne(f);
+      if (why) failures.push(why);
+    }
     if (!failures.length) return;
     const text = (files.length > 1 ? files.length + ' 個のうち ' + failures.length + ' 個は取り込めませんでした: ' : '') + [...new Set(failures)].join(' ');
     say(text); setText($('importText'), text);
@@ -792,17 +819,6 @@ async function dropSounds(storeIds) {
   await refreshList();
 }
 /**
- * 入れる場所（時刻）から、前に入れる場面を決める（近い方の境目）。null は末尾。隙間があるとき（自動で詰めるが切）は、並べ直さず末尾にする。
- * @param {any} s @param {number|null} atUs @returns {string|null}
- */
-function insertBefore(s, atUs) {
-  if (atUs === null) return null;
-  let end = 0;
-  for (const c of s.clips) { if (c.timelineStartUs > end) return null; end = c.timelineEndUs; }
-  const next = s.clips.find((/** @type {any} */ c) => atUs < (c.timelineStartUs + c.timelineEndUs) / 2);
-  return next ? next.id : null;
-}
-/**
  * 保存庫の動画・画像を、今の編集に足す（新しい画面の「追加」とドラッグ。「元に戻す」1 回）。atUs が null なら末尾。
  * @param {string} storeId @param {number|null} [atUs]
  */
@@ -814,13 +830,13 @@ async function appendMaterial(storeId, atUs = null) {
       const m = await e.materials.open({ id: row.id, number: row.number });
       const audioStreams = e.session.project.schemaVersion !== 1 ? await e.materials.audioOf(m) : null;
       if (page.ed !== e || !command((s, frame) => {
-        const input = s.project.schemaVersion !== 1 ? { ...m.input, audioStreams: audioStreams || m.audioStreams || undefined } : m.input, before = insertBefore(s, atUs);
+        const input = s.project.schemaVersion !== 1 ? { ...m.input, audioStreams: audioStreams || m.audioStreams || undefined } : m.input, before = atUs === null ? null : insertBefore(s.project, atUs);
         return before === null ? s.append(input, frame) : s.insert(input, frame, before);
       })) return;
       e.list.push(m); showColorNote();
     } else if (row.kind === 'image') {
       const m = await e.materials.openImage({ id: row.id, number: row.number }), info = await audioInfo();
-      if (page.ed === e && info !== undefined) command((s, _f) => s.imageAdd(m.asset, s.frameCount - 1, info, atUs === null ? undefined : insertBefore(s, atUs)));
+      if (page.ed === e && info !== undefined) command((s, _f) => s.imageAdd(m.asset, s.frameCount - 1, info, atUs === null ? undefined : insertBefore(s.project, atUs)));
     }
   });
 }
@@ -853,6 +869,40 @@ async function addMaterial(storeId, atUs = null) {
     return;
   }
   await appendMaterial(storeId, atUs);
+}
+/**
+ * ドラッグで置く素材を、指を離す前に開いておく（波形と写しの見積もりに要る）。編集データは変えない。
+ * @param {string} storeId @returns {Promise<{item: import('./place.js').PlaceItem, info: any, material: any, name: string}|null>}
+ */
+async function prepareMaterial(storeId) {
+  const e = page.ed, row = e && page.rows.find(r => r.id === storeId);
+  if (!e || !row) return null;
+  const at = { id: row.id, number: row.number };
+  /** @type {any} */ let item, material = null;
+  if (row.kind === 'video') {
+    material = await e.materials.open(at);
+    item = { kind: 'video', input: { ...material.input, audioStreams: await e.materials.audioOf(material) }, durationUs: material.sourceEndUs };
+  } else if (row.kind === 'image') item = { kind: 'image', asset: (await e.materials.openImage(at)).asset };
+  else item = { kind: 'audio', asset: (await e.materials.openAudio(at)).asset };
+  const info = e.session.project.schemaVersion === 1 ? await audioInfo() : null;
+  return page.ed === e && info !== undefined ? { item, info, material, name: row.name } : null;
+}
+/** 開いておいた素材を、指定の段・時刻に置く（exclusive の中から呼ぶ）。 @param {any} got @param {import('./place.js').PlacePlan} plan */
+function placeNow(got, plan) {
+  const e = page.ed;
+  /** @type {any} */ let placed = null;
+  if (!e || !command((s, frame) => { const r = s.place(plan, got.item, frame, got.info); if (r.ok) placed = r.result; return r; })) return null;
+  if (got.material && !e.list.includes(got.material)) e.list.push(got.material);
+  if (got.item.kind === 'video') { showColorNote(); if (placed.row !== 'main') /** @type {any} */ (window).__ui2Tracks?.setVideoSel(placed.clipId); }
+  return placed;
+}
+/** 素材を、指定の段・時刻に置く。置けなければ理由を出す。 @param {string} storeId @param {import('./place.js').PlacePlan} plan */
+async function placeMaterial(storeId, plan) {
+  if (page.busy || page.switching || page.exporting || page.opening) { note('ほかの処理の途中です。終わってから、もう一度追加してください。'); return; }
+  await exclusive(async () => {
+    const got = await prepareMaterial(storeId);
+    if (got) placeNow(got, plan);
+  });
 }
 /** 素材を見るためのファイル（プレビュー・小さな絵）。 @param {string} storeId */
 async function materialFile(storeId) {
@@ -925,7 +975,7 @@ async function openStored(storeId) {
   });
   return out;
 }
-/** @type {any} */ (window).__editorV5 = { apply: applyV5, audioInfo, addStill, addSounds, dropSounds, addRecording: voicePanel.addRecording, appendMaterial, addMaterial, materialFile, importMaterials, clearForNew, addOverlaySource, addNamedStill, openStored, addText: onAddText };
+/** @type {any} */ (window).__editorV5 = { apply: applyV5, audioInfo, addStill, addSounds, dropSounds, addRecording: voicePanel.addRecording, appendMaterial, addMaterial, prepareMaterial, placeMaterial, materialFile, importMaterials, clearForNew, addOverlaySource, addNamedStill, openStored, addText: onAddText, nameNext: (/** @type {string|null} */ name) => { page.newName = name; } };
 /** editor2.html の段（VS-75。ui2/tracks.js）の帯が使う窓口。今の帯（open-close.js）と同じ順の扱いで、選ぶ・動かす。 */
 const DRAG_PLAN = /** @type {const} */ ({ text: 'textPlan', bgm: 'bgmPlan', voice: 'voicePlan', photo: 'photoPlan' });
 const SELECT = /** @type {const} */ ({ text: 'selectText', bgm: 'selectBgm', voice: 'selectVoice', photo: 'selectPhoto', scene: 'select' });

@@ -35,15 +35,15 @@ export const codecItems = hevc => [{ value: 'avc', label: 'H.264' }, { value: 'h
 /** 覚えたもの → この編集・この端末で使うもの。 @param {Choice} wanted @param {any} playlist @param {boolean|null} hevc @returns {{choice: Choice, dropped: string[]}} dropped: 替えたものの名前 */
 export function usableChoice(wanted, playlist, hevc) {
   const choice = { ...wanted }, dropped = [];
-  if (!sizeFor(choice.size, playlist)) { dropped.push('大きさ ' + SIZE_NAMES[choice.size]); choice.size = 'same'; }
+  if (!sizeFor(choice.size, playlist)) { dropped.push('解像度 ' + SIZE_NAMES[choice.size]); choice.size = 'same'; }
   if (choice.codec === 'hevc' && hevc === false) { dropped.push('H.265'); choice.codec = 'avc'; }
   return { choice, dropped };
 }
 /** コマの速さの短い説明。 @param {Choice} c @param {{num: number, den: number}} edit */
 export function rateNote(c, edit) {
   const r = /** @type {any} */ (rateFor(c.rate, edit)), out = BigInt(r.num) * BigInt(edit.den), now = BigInt(edit.num) * BigInt(r.den);
-  if (out > now) return '編集より速くしても、動きは滑らかになりません（同じコマをくり返して入れます）。';
-  return c.rate !== 'same' && out < now ? '編集のコマを間引きます。動きが少しぎくしゃくすることがあります。' : '';
+  if (out > now) return '編集より速くしても、動きは滑らかになりません（同じフレームをくり返して入れます）。';
+  return c.rate !== 'same' && out < now ? '編集のフレームを間引きます。動きが少しぎくしゃくすることがあります。' : '';
 }
 /** 折りたたみの中で、初めの値と違うもの（閉じていても分かるように、見込みの文の後ろに足す）。 @param {Choice} c */
 export function detailText(c) {
@@ -83,7 +83,7 @@ export function createExportOptions(o) {
     return l;
   }
   const main = make('div', 'row'), more = make('details', ''), rest = make('div', 'row'), note = make('p', 'muted'), changed = make('p', 'warn'), reason = make('p', 'warn'), last = make('div', 'row'), reset = make('button', 'btn', '標準に戻す');
-  main.append(field('size', 'exportSize', '大きさ'), field('rate', 'exportRate', 'コマの速さ'), field('quality', 'exportQuality', '画質'));
+  main.append(field('size', 'exportSize', '解像度'), field('rate', 'exportRate', 'フレームレート'), field('quality', 'exportQuality', '動画品質'));
   rest.append(field('codec', 'exportCodec', '映像の形式'), field('container', 'exportContainer', 'ファイルの形'), field('channels', 'exportChannels', '音'), field('sampleRate', 'exportSampleRate', '音のサンプルレート'), field('audioBitrate', 'exportAudioBitrate', '音のビットレート'));
   more.id = 'exportMore'; more.append(make('summary', 'btn', 'くわしい設定'), rest);
   note.id = 'exportRateNote'; changed.id = 'exportChangedNote'; reason.id = 'exportReason'; reason.setAttribute('role', 'status');

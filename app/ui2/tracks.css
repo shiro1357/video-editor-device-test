@@ -22,6 +22,10 @@
 /* メインの段は切り替えが 4 つ（吸着・ミュート・表示・ロック）なので、幅を詰める */
 .tl-row-main .tl-btns { margin-left: 1px; }
 .tl-row-main .tl-btn { width: 36px; }
+/* 「＋」の段の外側の、何も置かない段 */
+.tl-space { flex: none; height: 44px; touch-action: none; }
+.tl-space::before { content: ""; position: relative; z-index: 3; display: block; width: 146px; height: 100%; border-radius: 4px; background: var(--p3); opacity: 0.4; }
+.tl-scroll .tl-space { touch-action: pan-y; }
 /* 段の一番上と一番下の「＋」（段を足す） */
 .tl-add { position: relative; z-index: 3; flex: none; width: 100%; height: 44px; }
 .tl-add .tl-add-btn { width: 146px; padding: 0; color: var(--fg); background: var(--p3); }

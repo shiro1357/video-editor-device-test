@@ -33,7 +33,7 @@ const TEXT = {
   cancelled: '中止しました。', 'source-error': 'この端末の素材を読めませんでした。', 'sink-error': 'この端末に書けませんでした。',
   mismatch: '中身が合わないため、使えません。', 'not-ours': 'このアプリの素材ではないようです。', 'invalid-input': '送れない形の素材です。',
   'no-session-url': 'このブラウザーでは、素材を送る方法が使えませんでした。', 'space-unknown': 'ドライブの空きが分かりません。よければ、もう一度押すと送ります。',
-  busy: '今の通信が終わってから、もう一度押してください。', 'not-found': 'ドライブに、もうありません。', missing: 'この端末の保存庫にありません'
+  busy: '今の通信が終わってから、もう一度押してください。', 'not-found': 'ドライブに、もうありません。', missing: 'この端末の素材一覧にありません'
 };
 const textOf = (/** @type {string} */ status) => TEXT[status] || failureText(status);
 /** @param {number} b */
@@ -144,7 +144,7 @@ export function createDriveMediaPanel(o) {
   /** 確かめている途中 @type {AbortController|null} */ let checking = null;
   let checkFailed = false, wasReady = false;
   /** 自動の送信が失敗して止まっているプロジェクト。true: ログインし直す・つながれば、もう一度試す失敗 @type {Map<string, boolean>} */ const halted = new Map();
-  /** この端末の保存庫に無くて送れなかった素材（編集データが変わるまで、自動では試さない） @type {Set<string>} */ const absent = new Set();
+  /** この端末の素材一覧に無くて送れなかった素材（編集データが変わるまで、自動では試さない） @type {Set<string>} */ const absent = new Set();
   /** 確かめの箱を出しているプロジェクト */ let asking = '';
   const idOfProject = () => { const p = o.getProject(); return p ? String(p.projectId) : ''; };
   /** ドライブで分かったことを、控える。 */
@@ -291,7 +291,7 @@ export function createDriveMediaPanel(o) {
         return item.name + ': ' + textOf(r.status) + (r.status !== 'space-unknown' && tickets.has(item.key) ? ' もう一度押すと、続きから送ります。' : '');
       }
       halt = false;
-      return done + ' 個がドライブにあります。' + (missing ? missing + ' 個は、この端末の保存庫に無いため送っていません。' : '');
+      return done + ' 個がドライブにあります。' + (missing ? missing + ' 個は、この端末の素材一覧に無いため送っていません。' : '');
     } finally { if (halt && !signal.aborted) halted.set(auto, passing); } }, auto);
   }
 

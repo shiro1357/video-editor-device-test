@@ -10,6 +10,7 @@ import { projectUses } from './stored-media.js';
 import { speedOf } from '../project/speed.js';
 import { newTextStyle, newTextTime, planTextMove, planTextTrim, textProblem, NEW_TEXT } from './text-plan.js';
 import { newOverlayTransform } from './overlay-plan.js';
+import { placeInProject } from './place.js';
 import { planTrim } from './trim-plan.js';
 
 /** この画面だけの「できない理由」。 */
@@ -430,6 +431,24 @@ export function createEditorSession(o) {
         return { project: { ...table.reorderClips(added, { order }).project, revision: added.revision } };
       });
     }),
+    /**
+     * 素材を、指定の段・時刻に置いて選ぶ（ドラッグで置く。place.js）。「元に戻す」1 回分。返す row は置いた段。
+     * @param {import('./place.js').PlacePlan} plan @param {import('./place.js').PlaceItem} item @param {number} frame @param {Record<string, any[]>|null} audioStreamsByAsset 番号 1 で、番号を移すときに要る
+     */
+    place: (plan, item, frame, audioStreamsByAsset) => {
+      /** @type {any} */ let placed = null;
+      const r = run('command', frame, () => {
+        const needs = history.project.schemaVersion === 1 && !(item.kind === 'video' && plan.row === 'main');
+        const migration = needs ? migrationOf(audioStreamsByAsset).migration : undefined;
+        history.apply(present => {
+          placed = placeInProject(present, plan, item, { clipId: o.newClipId(), trackId: 'track-' + o.newClipId(), size: view().size, migration });
+          return { project: placed.project };
+        });
+        selectedId = null; selectedTextId = null; selectedBgmId = null; selectedVoiceId = null; selectedPhotoId = null;
+        if (placed.row === 'main') selectedId = placed.clipId; else if (item.kind === 'audio') selectedBgmId = placed.clipId; else if (item.kind === 'image') selectedPhotoId = placed.clipId;
+      });
+      return r.ok ? { ...r, result: placed } : r;
+    },
     /** @param {number} frame */
     undo: frame => run('undo', frame, () => { history.undo(); }),
     /** @param {number} frame */

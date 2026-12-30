@@ -27,7 +27,7 @@ const REFUSAL = {
   ORIENTATION_UNSUPPORTED: '動画の向き（回転・反転）が、まだ対応していない形です。',
   SIZE_MISMATCH: '動画の幅・高さの記録が食い違っているため、止めました。',
   FRAME_RATE_REQUIRED: 'コマの間隔が一定でない動画です。速さを推測しないため、表示を止めました。',
-  FRAME_RATE_MISMATCH: 'コマの速さの指定が動画と合わないため、止めました。',
+  FRAME_RATE_MISMATCH: 'フレームレートの指定が動画と合わないため、止めました。',
   MEDIA_INDEX_INVALID: '動画の時刻表が正しくありません。',
   PROJECT_INVALID: '編集データを正しく作れませんでした。',
   UNSUPPORTED_IN_THIS_STAGE: 'この段階ではまだ扱わない形です。',

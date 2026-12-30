@@ -9,6 +9,7 @@ import { colorInterpretationFromIndex, createSingleClipProject, uniformFrameRate
 import { appendClip } from '../edit-core/index.js';
 import { decodeStill, inspectImage, ORIENTATION_NAMES } from '../image/index.js';
 import { isPlayableRate } from './frames.js';
+import { cleanName } from '../edit-store/library.js';
 
 /** コマの間隔が一定でない動画と、タイムラインが受け取れない速さ（1 秒に 1 コマ未満・1000 コマ超）の動画に使う速さ（指示書 VS-02c §4・VS-04-fix1 §3-4）。 */
 export const FALLBACK_FRAME_RATE = Object.freeze({ num: 30, den: 1 });
@@ -217,12 +218,12 @@ function withFrameRate(project, rate) {
 
 /**
  * 素材を順に並べた編集データを作る（履歴の出発点）。コマの速さ・画面の大きさは 1 本目に合わせる（D-040）。
- * @param {readonly Material[]} list 1 本以上（同じ素材が 2 回あってもよい） @param {() => string} newId
+ * @param {readonly Material[]} list 1 本以上（同じ素材が 2 回あってもよい） @param {() => string} newId @param {string|null} [name] 新規プロジェクトで決めた名前（無い・使えない名前は「編集」）
  */
-export function buildInitialProject(list, newId) {
+export function buildInitialProject(list, newId, name = null) {
   if (!list.length) throw refuse('INPUT_INVALID', '動画が選ばれていない');
   let { project } = createSingleClipProject({
-    ...list[0].input, projectName: '編集',
+    ...list[0].input, projectName: cleanName(name) || '編集',
     ids: { projectId: 'project-' + newId(), sequenceId: 'sequence-' + newId(), videoTrackId: 'track-' + newId(), videoClipId: 'clip-' + newId() }
   });
   project = withFrameRate(project, list[0].frameRate);

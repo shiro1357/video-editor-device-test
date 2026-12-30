@@ -127,7 +127,7 @@ async function add(saved) {
     const made = adaptBoard(saved.board, e.session.project, () => 'asset-' + crypto.randomUUID());
     const missing = await w.__editorClips.openAssets(made.open);
     if (missing === null) { say('今はほかの処理の途中です。少し待ってから、もう一度押してください。'); return; }
-    if (missing.length) { say('「' + saved.name + '」は足せません。素材がこの端末の保存庫にありません（' + missing.join('、') + '）。同じファイルを「動画を取り込む」などで入れ直してください。'); return; }
+    if (missing.length) { say('「' + saved.name + '」は足せません。素材がこの端末の素材一覧にありません（' + missing.join('、') + '）。同じファイルを「動画を取り込む」などで入れ直してください。'); return; }
     if (edit() !== e) return;
     const input = { clipboard: made.board, atUs: frameToUs(e.session.clampFrame(e.bridge.getFrame()), e.session.frameRate) };
     const why = await blockedReason('pasteClips', input);

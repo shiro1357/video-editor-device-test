@@ -1,9 +1,52 @@
-/* 新しい画面の「エクスポート」（VS-70）。欄の中身と、書き出し中の全面の表示。大きさは「実験的な初期値」。 */
-/* 今の書き出しの欄は、今の部品が使うので残して、隠す */
-.ui2-drawer[data-view="export"] > #exportSection { display: none; }
+/* 新しい画面の「エクスポート」（VS-70）。全画面: 左 3 分の 2 はプレビューと範囲、右 3 分の 1 は設定。書き出し中の全面の表示。大きさは「実験的な初期値」。 */
+.ex2-screen { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); grid-template-rows: 52px minmax(0, 1fr); gap: 3px;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) min(env(safe-area-inset-bottom), 10px) env(safe-area-inset-left); background: var(--bg); color: var(--fg); }
+.ex2-screen[hidden] { display: none; }
+.ex2-screen [hidden] { display: none !important; }
+.ex2-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 0 8px; background: var(--p1); }
+.ex2-head h2 { margin: 0; font-size: 16px; }
+.ex2-left { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--p1); }
+.ex2-stage { flex: 1 1 0; min-height: 0; }
+.ex2-right { grid-column: 2; grid-row: 2; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 16px; background: var(--p1); overflow-wrap: anywhere; }
+/* 開いている間、編集の画面のプレビューを左の場所へ重ねる（場所は export-screen.js が合わせる）。下の操作の帯は出さない */
+body.ex2-open .ui2-preview { position: fixed; z-index: 41; margin: 0; }
+body.ex2-open .ui2-preview .ui2-transport { display: none; }
+@media (orientation: portrait) {
+  .ex2-screen { grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px minmax(0, 1fr) minmax(0, 1fr); }
+  .ex2-right { grid-column: 1; grid-row: 3; }
+}
+
+/* ---- 範囲 ---- */
+#ex2RangeBox { flex: none; padding: 4px 12px 10px; }
+.ex2-timebar { display: flex; align-items: center; gap: 12px; font-variant-numeric: tabular-nums; }
+.ex2-timebar .btn { min-width: 72px; }
+.ex2-timebar p { margin: 0 0 0 auto; }
+.ex2-track { position: relative; height: 56px; margin: 8px 22px; background: var(--p2); touch-action: none; -webkit-user-select: none; user-select: none; cursor: pointer; }
+.ex2-marks, .ex2-marks i { position: absolute; top: 0; bottom: 0; }
+.ex2-marks { left: 0; right: 0; }
+.ex2-marks i { box-sizing: border-box; background: var(--p3); border-right: 2px solid var(--bg); }
+.ex2-selection { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border-block: 3px solid var(--kf); background: rgba(255, 212, 92, 0.16); pointer-events: none; }
+.ex2-playhead { position: absolute; top: -6px; bottom: -6px; width: 2px; margin-left: -1px; background: var(--fg); pointer-events: none; }
+/* つまみ: 見た目は範囲の外側、指で押せる幅は 44px */
+.ex2-handle { position: absolute; top: 0; bottom: 0; width: 44px; margin-left: -22px; touch-action: none; }
+.ex2-handle::before { content: ''; position: absolute; top: 0; bottom: 0; left: 11px; width: 11px; border-radius: 4px 0 0 4px; background: var(--kf); }
+#ex2HandleEnd::before { left: 22px; border-radius: 0 4px 4px 0; }
+.ex2-edges { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px; }
+.ex2-edge { display: flex; align-items: flex-end; gap: 6px; }
+.ex2-time { display: grid; gap: 2px; font-size: 12px; }
+.ex2-time input { width: 7.5em; }
+.ex2-time input, .ex2-name input { min-height: 44px; box-sizing: border-box; border: 1px solid var(--edge); border-radius: 4px; background: var(--p2); color: var(--fg); font: inherit; font-size: 16px; padding: 2px 8px; }
+.ex2-name { display: flex; align-items: center; gap: 6px; }
+.ex2-name input { flex: 1 1 0; min-width: 0; }
+
+/* ---- 右の欄 ---- */
+.ex2-footer { position: sticky; bottom: -16px; z-index: 1; padding: 4px 0 10px; background: var(--p1); border-top: 1px solid var(--line); }
+.ex2-footer p { margin: 4px 0; }
+.ex2-footer .btn { width: 100%; min-height: 52px; font-size: 16px; }
+#ex2RangeBox .btn, .ex2-head .btn { min-height: 44px; }
+.ex2-screen .btn[disabled] { opacity: 0.4; cursor: not-allowed; }
 #ex2Section h3 { margin: 12px 0 2px; font-size: 12px; color: var(--fg2); }
 #ex2Section .btn { min-height: 44px; }
-#ex2Section .btn[disabled] { opacity: 0.4; cursor: not-allowed; }
 .ex2-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
 .ex2-row > .btn { flex: 1 1 0; min-width: 44px; padding: 2px 4px; }
 .ex2-presets > .btn { flex-basis: 40%; }
@@ -18,3 +61,6 @@
 .ex2-percent { font-size: 34px; margin: 8px 0; }
 .ex2-card .btn { min-width: 160px; min-height: 48px; border: 1px solid var(--edge); border-radius: 4px; font: inherit; font-weight: 700; }
 .ex2-card .export-cancel { background: #b00020; color: #fff; }
+body.ex2-open .ui2-preview .ui2-toast { display: none; }
+/* iPad のホーム画面アプリで高さが足りなく知らされたときは、下へ伸ばす（layout.css と同じ） */
+html.screen-gap .ex2-screen { bottom: calc(-1 * var(--app-gap)); }

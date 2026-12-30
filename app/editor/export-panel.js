@@ -18,7 +18,7 @@ export const sizeText = bytes => (bytes < 1e6 ? '1 MB 未満' : (bytes < 1e7 ? (
 /** 始める前に見せる文。 @param {any} job */
 export function planText(job) {
   const { width, height, frameRate: r } = job.output, fps = Math.round(r.num / r.den * 100) / 100;
-  return width + '×' + height + '・' + fps + ' コマ/秒・長さ ' + durationText(job.playlist.durationUs / 1e6) + '・大きさの見込み 約 ' + sizeText(estimateBytes(job));
+  return width + '×' + height + '・' + fps + ' fps・長さ ' + durationText(job.playlist.durationUs / 1e6) + '・ファイルサイズの目安 約 ' + sizeText(estimateBytes(job));
 }
 /** 書き出したあとに編集が変わったときに、出来た動画の文へ添える文。 */
 export const CHANGED_NOTE = 'この動画を作ったあとに、編集が変わっています。';

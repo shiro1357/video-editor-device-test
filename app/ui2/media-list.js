@@ -33,7 +33,7 @@ function tick() {
   list.replaceChildren(...rows.map(r => {
     const li = make('li'), b = make('button');
     b.type = 'button'; b.className = 'btn'; b.dataset.kind = r.asset.kind; b.disabled = !r.there;
-    b.append(make('span', r.name), make('small', r.there ? 'プレビュー' : '保存庫にありません'));
+    b.append(make('span', r.name), make('small', r.there ? 'プレビュー' : '素材一覧にありません'));
     b.addEventListener('click', () => { void preview(r.asset.storageRef.slice(PREFIX.length)); });
     li.append(b);
     return li;
