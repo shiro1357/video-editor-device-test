@@ -7,7 +7,7 @@
 //   印を OPFS の JSON にした理由: データと同じ置き場所にあるので、片方だけが消えても一覧でそろわないことで分かる／
 //   IndexedDB を使わないので、置き場所が 1 つで済む／小さなファイルの書き込み（createWritable）は確定するまで見えず、半端な印が残らない。
 //   削除は、印を先に消し、データを後で消す（途中で止まっても「未完成」になるだけで、壊れた「完成」は残らない）。
-//   名前はランダムな ID（crypto.randomUUID()）。元のファイル名は保存しない。
+//   ファイル名はランダムな ID（crypto.randomUUID()）。元のファイル名は、見分けるために印の name に書く（無いこともある。D-165）。
 //
 // backend の形:
 //   createSink(id): Promise<{write(bytes), close(), abort()}>   <id>.bin を作って書く。close するまでデータは確定しない
@@ -22,10 +22,11 @@
 
 import { DEFAULT_CHUNK_BYTES, DISCARD_RETRY_MS, SPACE_MARGIN_BYTES, ENTRY_FORMAT } from './constants.js';
 import { MediaStoreError } from './errors.js';
+import { cleanFileName } from './file-name.js';
 import { classifyWrite, importStream } from './import-stream.js';
 
 /**
- * @typedef {{format: string, id: string, size: number, sha256: string, importedAt: string, chunkBytes: number, mime: string}} StoreEntry
+ * @typedef {{format: string, id: string, size: number, sha256: string, importedAt: string, chunkBytes: number, mime: string, name?: string}} StoreEntry
  * @typedef {{usage: number|null, quota: number|null}} StorageEstimate
  */
 
@@ -77,7 +78,7 @@ export function createMediaStore(deps) {
   /**
    * 動画を取り込む。成功したときだけ印を書く。失敗・中止では、書きかけを消して（印は書かず）MediaStoreError を投げる。
    * @param {{size: number, stream: () => ReadableStream<Uint8Array>}} source
-   * @param {{signal?: AbortSignal, onProgress?: (p: any) => void, mime?: string}} [opts]
+   * @param {{signal?: AbortSignal, onProgress?: (p: any) => void, mime?: string, name?: string}} [opts]
    */
   async function importFile(source, opts = {}) {
     if (!source || !Number.isSafeInteger(source.size) || source.size < 0 || typeof source.stream !== 'function') {
@@ -96,6 +97,7 @@ export function createMediaStore(deps) {
     }
     const id = randomId();
     const mime = typeof opts.mime === 'string' && /^(video|audio|image)\/[a-z0-9.+-]+$/i.test(opts.mime) ? opts.mime.toLowerCase() : '';
+    const name = cleanFileName(opts.name);
     importing++;
     try {
       const out = await backend.withWriteLock(async () => {
@@ -111,7 +113,7 @@ export function createMediaStore(deps) {
           const stored = await backend.dataSize(id);
           if (stored !== source.size) throw new MediaStoreError('size-mismatch', '保存されたサイズが宣言されたサイズと違う', { detail: { declared: source.size, stored } });
           /** @type {StoreEntry} */
-          const entry = { format: ENTRY_FORMAT, id, size: result.size, sha256: result.sha256, importedAt: new Date(nowMs()).toISOString(), chunkBytes, mime };
+          const entry = { format: ENTRY_FORMAT, id, size: result.size, sha256: result.sha256, importedAt: new Date(nowMs()).toISOString(), chunkBytes, mime, ...(name ? { name } : {}) };
           try { await backend.writeMeta(id, entry); } catch (e) { throw classifyWrite(e, '印を書けなかった'); } // MUT:marker
           return { entry, result, precheck };
         } catch (e) {
@@ -215,6 +217,20 @@ export function createMediaStore(deps) {
     return { file, entry: m };
   }
 
+  /** 名前の無い印に、元のファイル名を書き足す（同じ素材を、もう一度取り込んだとき）。 @param {string} id @param {string} raw @returns {Promise<StoreEntry|null>} */
+  async function setName(id, raw) {
+    const name = cleanFileName(raw);
+    if (!name) return null;
+    const out = await backend.withWriteLock(async () => {
+      const r = await readMarker(id);
+      if (r.state !== 'ok' || r.entry.name) return null;
+      const entry = { ...r.entry, name };
+      await backend.writeMeta(id, entry);
+      return entry;
+    }, { ifAvailable: false });
+    return out.value;
+  }
+
   /** 削除（印 → データの順）。 */
   async function remove(id) {
     await backend.withWriteLock(() => backend.remove(id), { ifAvailable: false });
@@ -229,5 +245,5 @@ export function createMediaStore(deps) {
     try { return !!(await storage.persisted()); } catch (_) { return null; }
   }
 
-  return { importFile, list, listIncomplete, cleanupIncomplete, open, remove, estimate, requestPersist, persisted, chunkBytes, isImporting: () => importing > 0 };
+  return { importFile, setName, list, listIncomplete, cleanupIncomplete, open, remove, estimate, requestPersist, persisted, chunkBytes, isImporting: () => importing > 0 };
 }

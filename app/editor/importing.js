@@ -8,6 +8,7 @@ import { toSdrVideoFile } from '../video/hdr-to-sdr.js';
 import { analyzeImage, audioMime, checkBeforeImport } from './materials.js';
 import { importCodeOf, messageFor } from './messages.js';
 import { dropDuplicate } from './stored-media.js';
+import { createThumbCache, thumbKey } from '../ui2/thumb-cache.js';
 
 export const KIND_NAME = Object.freeze({ video: '動画', audio: '音', image: '画像' });
 
@@ -36,10 +37,15 @@ export function createImporting(page, { $, setText, redraw, refreshList, mediaSt
 
   /** @param {any[]} missing */
   function showMissing(missing) {
+    const thumbs = createThumbCache();
     $('missingList').replaceChildren(...missing.map(m => {
       const li = document.createElement('li'); li.className = 'store-item';
       const sec = Math.round(m.durationUs / 1e6);
-      li.textContent = KIND_NAME[missingKind(m)] + ' ' + m.number + '（約 ' + (m.sizeBytes < 1e6 ? '1 MB 未満' : Math.round(m.sizeBytes / 1e6) + ' MB') + (m.image ? '' : '・' + Math.floor(sec / 60) + ' 分 ' + (sec % 60) + ' 秒') + '）';
+      const label = document.createElement('span');
+      label.textContent = KIND_NAME[missingKind(m)] + ' ' + m.number + (m.name ? '「' + m.name + '」' : '') + '（約 ' + (m.sizeBytes < 1e6 ? '1 MB 未満' : Math.round(m.sizeBytes / 1e6) + ' MB') + (m.image ? '' : '・' + Math.floor(sec / 60) + ' 分 ' + (sec % 60) + ' 秒') + '）';
+      const picture = thumbs.image(thumbKey(m.fingerprint));
+      if (picture) li.append(picture);
+      li.append(label);
       return li;
     }));
     $('relinkBtn').hidden = !missing.some(m => missingKind(m) === 'video'); $('relinkAudioBtn').hidden = !missing.some(m => m.audio); $('relinkImageBtn').hidden = !missing.some(m => m.image);
@@ -58,6 +64,7 @@ export function createImporting(page, { $, setText, redraw, refreshList, mediaSt
     redraw();
     /** @type {string|null} */ let code = null;
     /** @type {{entry: any, duplicate: boolean, left: boolean}|null} */ let got = null;
+    const name = file.name; // 変換の前の、元の名前
     try {
       if (kind === 'image') file = await toStillFile(file); // WebP・GIF・HEIC は、PNG・JPEG に作り直してから
       if (kind === 'video') file = await toSdrVideoFile(file, { signal: ctl.signal, onProgress: r => { $('importBar').value = r; setText($('importText'), 'HDR の動画を、ふつうの明るさに作り直しています… ' + Math.round(r * 100) + '%'); } });
@@ -66,10 +73,11 @@ export function createImporting(page, { $, setText, redraw, refreshList, mediaSt
       else if (kind === 'image') mime = (await analyzeImage(file)).mimeType; // 中身で見分けた種類
       else file = await usableVideo(file, ctl.signal);
       const { entry: added } = await mediaStore.importFile(file, {
-        signal: ctl.signal, mime,
+        signal: ctl.signal, mime, name,
         onProgress: p => { $('importBar').value = p.total ? p.bytes / p.total : 1; setText($('importText'), '取り込んでいます… ' + (p.bytes / 1048576).toFixed(1) + ' / ' + (p.total / 1048576).toFixed(1) + ' MB'); }
       });
       got = await dropDuplicate(mediaStore, added);
+      if (got.duplicate && !got.entry.name) await mediaStore.setName(got.entry.id, name).catch(() => null); // 名前を持たない版で取り込んだもの
       // 端末の保存が消されにくくなるように、取り込みのあとにも頼む（点検の低-8。断られても続ける）
       void mediaStore.requestPersist().then((/** @type {any} */ x) => storageLog.persist(x));
     } catch (e) { code = importCodeOf(e); } finally { page.importCtl = null; }
@@ -120,7 +128,7 @@ export function createImporting(page, { $, setText, redraw, refreshList, mediaSt
       /** @type {string|null} */ let code = null;
       try {
         const mime = audioMime((await inspectAudio(file)).stream.codec);
-        const { entry: added } = await mediaStore.importFile(file, { signal: o.signal, mime });
+        const { entry: added } = await mediaStore.importFile(file, { signal: o.signal, mime, name: file.name });
         const r = await dropDuplicate(mediaStore, added);
         got.push({ file, entry: r.entry, fresh: !r.duplicate });
       } catch (e) { code = importCodeOf(e); }

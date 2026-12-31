@@ -1,5 +1,5 @@
 // 素材（動画・BGM・写真・書き出した動画）のための、Google ドライブへの要求の組み立てと見分け。通信はしない（VS-28）。
-// 消す・ごみ箱へ入れる・中身を上書きする要求は、ここに作らない。
+// 完全に消す・中身を上書きする要求は、ここに作らない。ごみ箱へ移すのは、利用者が確かめて押したときだけ（D-165）。
 import { API, MARK_KEY, MEDIA_KIND_KEY, MEDIA_KINDS, MEDIA_MARK_VALUE, MEDIA_SHA_KEY, MEDIA_SIZE_KEY, PAGE_SIZE } from './constants.js';
 import { idOk } from './drive-requests.js';
 
@@ -20,6 +20,9 @@ export const listMedia = (sha, pageToken) => ({ method: 'GET', url: url(FILES, {
 export const getMedia = (/** @type {string} */ id) => ({ method: 'GET', url: url(FILES + seg(id), { fields: FIELDS }) });
 export const getBytes = (/** @type {string} */ id, /** @type {number} */ start, /** @type {number} */ end) =>
   ({ method: 'GET', url: url(FILES + seg(id), { alt: 'media' }), headers: { Range: 'bytes=' + start + '-' + (end - 1) } });
+/** ごみ箱へ移す（ドライブ側で元に戻せる。完全な削除は使わない）。 */
+export const trashMedia = (/** @type {string} */ id) => ({ method: 'PATCH', url: url(FILES + seg(id), { fields: 'id,trashed' }),
+  headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify({ trashed: true }) });
 export const about = () => ({ method: 'GET', url: url(API + '/drive/v3/about', { fields: 'storageQuota(limit,usage)' }) });
 
 /** 再開できる送り方の始まり。返事の Location が、再開用の URL。 @param {{name: string, mimeType: string, folderId: string, sha: string, size: number, kind: string}} i */

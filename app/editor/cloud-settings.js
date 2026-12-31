@@ -13,6 +13,8 @@ export const MEDIA_MODE_PREFIX = 'editor.cloud-media-mode/1:';
 /** プロジェクトの保存先。初めの保存先（ドライブ）なら何も書かない。 */
 export const DESTINATION_PREFIX = 'editor.cloud-destination/1:';
 export const MEDIA_SENT_KEY = 'editor.cloud-media-sent/1';
+/** この端末でドライブから消した素材（自動では送り直さない）。 */
+export const MEDIA_REMOVED_KEY = 'editor.cloud-media-removed/1';
 
 /** この端末から置いた（または取り戻した）素材の控えの数（実験的な初期値）。 */
 const SENT_MEDIA_MAX = 1000;
@@ -76,6 +78,10 @@ export function createCloudSettings(getStorage, builtInId = BUILT_IN_CLIENT_ID) 
     setMediaMode(projectId, mode) { put(MEDIA_MODE_PREFIX + projectId, mode === 'manual' ? null : mode); },
     /** ドライブにあると分かった素材の控え（「指紋:大きさ」）。控えだけでは「ある」と言わず、ドライブで確かめてから使う。 @returns {string[]} */
     sentMedia() { const v = json(MEDIA_SENT_KEY); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; },
+    /** @param {string} key @param {boolean} on */
+    removedMedia() { const v = json(MEDIA_REMOVED_KEY); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; },
+    /** @param {string} key @param {boolean} on */
+    setRemovedMedia(key, on) { const rest = this.removedMedia().filter(x => x !== key); if (on) rest.push(key); put(MEDIA_REMOVED_KEY, rest.length ? JSON.stringify(rest.slice(-SENT_MEDIA_MAX)) : null); },
     /** @param {string} key @param {boolean} on */
     setSentMedia(key, on) { const rest = this.sentMedia().filter(x => x !== key); if (on) rest.push(key); put(MEDIA_SENT_KEY, rest.length ? JSON.stringify(rest.slice(-SENT_MEDIA_MAX)) : null); },
     /** 送る前の控え（結果を知らないままの書き込み）。link の控えとは別の名前に置く: link がまだ無い・選び直しを待っているときにも残すため。形の検査は同期の係がする。 @param {string} projectId @returns {any[]} */

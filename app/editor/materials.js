@@ -2,7 +2,7 @@
 // - H.264・HEVC（D-075）以外と、Windows での HEVC は、時刻表を作る前に断る（inspect が解読を始めずに調べる）。HDR（PQ・HLG）も断る。
 // - 色の情報が無い動画（unknown）は開ける（D-054、暫定）。colorInterpretation は unknown のまま変えない（推測しない）。
 // - 音のファイル（BGM。VS-23）は、時刻表を作らない。長さと音の形だけを読む（inspectAudio）。名前は「音 N」。
-// - storageRef は保存庫の id から作る不透明な鍵。元のファイル名は保存庫にも無いので、名前は「動画 N」。
+// - storageRef は保存庫の id から作る不透明な鍵。名前は、保存庫にある元のファイル名。無ければ「動画 N」。
 import { buildVideoIndexFromFile } from '../media-index/build-video-index-from-file.js';
 import { usableEndUs } from '../media-index/index.js';
 import { colorInterpretationFromIndex, createSingleClipProject, uniformFrameRateFromIndex, validateProject } from '../project/index.js';
@@ -101,7 +101,7 @@ export function createMaterials(o) {
     const m = {
       storeId: item.id, number: item.number, file, storageRef, assetId, color: a.color, uniform: usable,
       frameRate: usable ? /** @type {any} */ (a.derived) : { ...FALLBACK_FRAME_RATE }, sourceEndUs: usableEndUs(a.index), originUs: a.originUs, audioStreams: null,
-      input: inputOf(a, { name: '動画 ' + item.number, sizeBytes: entry.size, storageRef, assetId })
+      input: inputOf(a, { name: entry.name || '動画 ' + item.number, sizeBytes: entry.size, storageRef, assetId })
     };
     return m;
   }
@@ -137,7 +137,7 @@ export function createMaterials(o) {
   /** 音のファイルを調べて素材にする。 @param {{id: string, number: number}} item @param {string} assetId @returns {Promise<AudioMaterial>} */
   async function buildAudio(item, assetId) {
     if (!o.inspectAudio) throw refuse('AUDIO_FILE_UNSUPPORTED', '音を調べる部品が無い');
-    const { file, entry } = await o.store.open(item.id), { durationUs, stream } = await o.inspectAudio(file), name = '音 ' + item.number;
+    const { file, entry } = await o.store.open(item.id), { durationUs, stream } = await o.inspectAudio(file), name = entry.name || '音 ' + item.number;
     return { storeId: item.id, file, assetId, asset: { kind: 'audio', id: assetId, displayName: name, originalFileName: name, mimeType: audioMime(stream.codec), storageRef: 'media-store:' + item.id, fingerprint: { sizeBytes: entry.size, sha256: entry.sha256.replace(/^sha256:/, '') }, durationUs, audioStreams: [stream] } };
   }
   /** BGM に使う音を開く。同じ音は、同じ素材を使い回す。 @param {{id: string, number: number}} item @returns {Promise<AudioMaterial>} */
@@ -160,7 +160,7 @@ export function createMaterials(o) {
 
   /** 写真を調べて素材にする。 @param {{id: string, number: number}} item @param {string} assetId @returns {Promise<AudioMaterial>} */
   async function buildImage(item, assetId) {
-    const { file, entry } = await o.store.open(item.id), { mimeType, fields } = await (o.analyzeImage || analyzeImage)(file), name = '画像 ' + item.number;
+    const { file, entry } = await o.store.open(item.id), { mimeType, fields } = await (o.analyzeImage || analyzeImage)(file), name = entry.name || '画像 ' + item.number;
     return { storeId: item.id, file, assetId, asset: { kind: 'image', id: assetId, displayName: name, originalFileName: name, mimeType, storageRef: 'media-store:' + item.id, fingerprint: { sizeBytes: entry.size, sha256: entry.sha256.replace(/^sha256:/, '') }, ...fields } };
   }
   /** 場面にする写真を開く。同じ写真は、同じ素材を使い回す。 @param {{id: string, number: number}} item @returns {Promise<AudioMaterial>} */

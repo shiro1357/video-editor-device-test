@@ -1,7 +1,7 @@
 // 素材（動画・BGM・写真）をドライブに置く・取り戻す画面（VS-39）。部品は app/cloud-store/media-drive.js（VS-28）。通信は cloud-google.js だけ。表示は textContent だけ。
 // 決まり:
 // - 素材を送るのは、手動（最初の設定）なら利用者がボタンを押したときだけ。自動は、プロジェクトごとに利用者が確かめてから（VS-66-share）。
-//   取り戻すのは、ボタンを押したときだけ。ドライブのファイルは消さない・上書きしない。
+//   取り戻すのは、ボタンを押したときだけ。ドライブのファイルは上書きしない。消す（ごみ箱へ移す）のは「ドライブの状態」（drive-status.js）で確かめて押したときだけ。
 // - 自分から読むのは、この端末の控えで「ドライブにある」素材が、今もあるかの確かめだけ（控えが無ければ通信しない）。
 // - 自動: 書き出し中は送らない。中止したら、再開を押すまで始めない。失敗したら止まり、くり返さない。
 // - 再開用の控え（resume）は、許可と同じ扱い。このページのメモリーにだけ持ち、画面・記録・例外・端末の保存には出さない（ページを読み直すと、途中の 1 本は最初から）。
@@ -12,9 +12,11 @@ import { DEFAULT_CHUNK_BYTES, ENTRY_FORMAT, SPACE_MARGIN_BYTES } from '../media-
 import { createCloudSettings } from './cloud-settings.js';
 import { failureText } from './cloud-text.js';
 import { analyzeImage, audioMime } from './materials.js';
+import { createDriveStatus } from './drive-status.js';
+import { cleanFileName, realName } from '../media-store/file-name.js';
 
 export const AUTO_NOTE = '自動にすると、ログインしている間、この編集が使う素材（これから取り込んで使うものも）を、順にドライブへ送ります。ドライブの容量を使います（無料は、写真やメールなどと合わせて約 15GB）。通信量がかかります。写真や動画には、撮影した場所の情報が入っていることがあります。';
-const LEAD = 'この編集が使う動画・BGM・写真を、自分の Google ドライブに置きます。送り方は、プロジェクトごとに選べます（最初は手動で、ボタンを押したときだけ送ります）。ドライブのファイルは、このアプリからは消しません。';
+const LEAD = 'この編集が使う動画・BGM・写真を、自分の Google ドライブに置きます。送り方は、プロジェクトごとに選べます（最初は手動で、ボタンを押したときだけ送ります）。ドライブの素材は、上の「ドライブの状態」から消せます。';
 /** 素材がそろっているかの 1 行。 @param {{total: number, unsent: number, unsure: number, failed: boolean, fonts: boolean, ipad: boolean}} s unsure: 控えはあるが、まだドライブで確かめていない数 */
 export function readyText(s) {
   if (!s.total) return '';
@@ -35,7 +37,7 @@ const TEXT = {
   'no-session-url': 'このブラウザーでは、素材を送る方法が使えませんでした。', 'space-unknown': 'ドライブの空きが分かりません。よければ、もう一度押すと送ります。',
   busy: '今の通信が終わってから、もう一度押してください。', 'not-found': 'ドライブに、もうありません。', missing: 'この端末の素材一覧にありません'
 };
-const textOf = (/** @type {string} */ status) => TEXT[status] || failureText(status);
+export const textOf = (/** @type {string} */ status) => TEXT[status] || failureText(status);
 /** @param {number} b */
 export const sizeText = b => (b < 1e6 ? Math.max(1, Math.round(b / 1000)) + ' KB' : b < 1e9 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e9).toFixed(2) + ' GB');
 
@@ -51,10 +53,16 @@ export function materialItems(project) {
   return [...out.values()];
 }
 
+/** ドライブに置くときの名前。拡張子は、中身の種類に合わせる（変換した動画は、元の名前の拡張子と違うことがある）。 @param {string} name @param {string} mime */
+export function driveName(name, mime) {
+  const ext = /** @type {any} */ (EXT)[mime] || '';
+  return ext ? name.replace(/\.(mp4|m4v|mov|webm|mkv|mp3|m4a|aac|wav|jpe?g|png|gif|webp|heic|heif)$/i, '') + ext : name;
+}
+
 /**
  * 取り戻すときの書き込み先。保存庫の <id>.bin に直接書き、合ったとき（commit）だけ印を書く。印の無いものは、保存庫の片付けが消す。
  * 呼ぶ側は backend.withWriteLock の中で使う（書いている間、ほかの画面の片付けに消されないように）。
- * @param {{backend: any, id: string, sha256: string, mimeOf: (file: Blob) => Promise<string>, now?: () => number}} o sha256: 'sha256:…'
+ * @param {{backend: any, id: string, sha256: string, mimeOf: (file: Blob) => Promise<string>, name?: string, now?: () => number}} o sha256: 'sha256:…'
  */
 export function createStoreDest(o) {
   /** @type {any} */ let sink = null;
@@ -77,7 +85,7 @@ export function createStoreDest(o) {
       const file = await o.backend.getFile(o.id);
       if (file.size !== n) throw new Error('size');
       const mime = await o.mimeOf(file);
-      await guard(() => o.backend.writeMeta(o.id, { format: ENTRY_FORMAT, id: o.id, size: n, sha256: o.sha256, importedAt: new Date((o.now || Date.now)()).toISOString(), chunkBytes: DEFAULT_CHUNK_BYTES, mime }));
+      await guard(() => o.backend.writeMeta(o.id, { format: ENTRY_FORMAT, id: o.id, size: n, sha256: o.sha256, importedAt: new Date((o.now || Date.now)()).toISOString(), chunkBytes: DEFAULT_CHUNK_BYTES, mime, ...(cleanFileName(o.name) ? { name: cleanFileName(o.name) } : {}) }));
       committed = true;
     },
     /** 完成しなかったら、書きかけを消す。 */
@@ -108,6 +116,8 @@ export function createDriveMediaPanel(o) {
   const show = (/** @type {string} */ id, /** @type {boolean} */ on) => { const e = $(id); if (e.hidden === on) e.hidden = !on; };
   /** 「素材が足りません」の欄の中へ */ $('missingBox').append($('driveRestore'));
   const settings = o.settings || createCloudSettings(() => window.localStorage);
+  const status = createDriveStatus({ $, control: o.control, mediaStore: o.mediaStore, settings, getProject: o.getProject, getClient: () => media, isBusy: () => !!job || !!checking, isExporting: o.isExporting,
+    onChecked: (key, on) => { if (on) confirmed.add(key); else confirmed.delete(key); settings.setSentMedia(key, on); }, redraw: () => draw() });
   const ipad = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
   // ---- この画面で足す部品（editor.html・editor2.html の両方に出るように、ここで作る） ----
@@ -174,7 +184,9 @@ export function createDriveMediaPanel(o) {
     newer.hidden = !view.newer;
 
     show('driveMedia', !!media && !nas);
+    status.draw(ready);
     const items = itemsOf();
+    const removed = new Set(settings.removedMedia());
     const key = JSON.stringify(items.map(i => [i.name, i.size, results.get(i.key) || '']));
     if (key !== listKey) {
       listKey = key;
@@ -185,7 +197,7 @@ export function createDriveMediaPanel(o) {
     const photos = items.some(i => i.kind === 'photo');
     show('driveMediaPhoto', photos); if (photos) text('driveMediaPhoto', PHOTO_NOTE);
     const sending = !!job && job.what === 'send';
-    $('driveMediaSendBtn').disabled = !ready || !!job || !items.length;
+    $('driveMediaSendBtn').disabled = !ready || !!job || status.working() || !items.length;
     text('driveMediaSendBtn', photoAsked && photoAsked === signature(items) ? 'もう一度押して送る' : '素材をドライブに送る');
     show('driveMediaStopBtn', sending); show('driveMediaBar', sending);
     text('driveMediaWhy', why);
@@ -195,7 +207,7 @@ export function createDriveMediaPanel(o) {
     $('driveModeManual').checked = mode === 'manual' && !asking; $('driveModeAuto').checked = mode !== 'manual' || !!asking;
     $('driveModeManual').disabled = $('driveModeAuto').disabled = !pid;
     show('driveAutoConfirm', !!asking);
-    show('driveMediaSendBtn', mode === 'manual');
+    show('driveMediaSendBtn', mode === 'manual' || items.some(i => removed.has(i.key)));
     show('driveMediaResumeBtn', mode === 'auto-stopped' || (mode === 'auto' && halted.has(pid) && !job));
     $('driveMediaResumeBtn').disabled = !ready || !!job;
     const recorded = new Set(settings.sentMedia());
@@ -204,8 +216,8 @@ export function createDriveMediaPanel(o) {
     text('driveMediaReady', readyText({ total: items.length, unsent: unsent.length, unsure: unsure.length, failed: checkFailed, fonts, ipad }));
 
     if (nas) { /* 保存先が NAS の編集の素材は、ドライブに送らない */ }
-    else if (ready && !job && !checking && !checkFailed && unsure.length) queueMicrotask(() => { void verify(); });
-    else if (ready && !job && !checking && mode === 'auto' && !halted.has(pid) && (!unsure.length || checkFailed) && items.some(i => !confirmed.has(i.key) && !absent.has(i.key))) queueMicrotask(() => { void send(pid); });
+    else if (ready && !job && !checking && !status.working() && !checkFailed && unsure.length) queueMicrotask(() => { void verify(); });
+    else if (ready && !job && !checking && !status.working() && mode === 'auto' && !halted.has(pid) && (!unsure.length || checkFailed) && items.some(i => !confirmed.has(i.key) && !absent.has(i.key) && !removed.has(i.key))) queueMicrotask(() => { void send(pid); });
 
     const w = o.getWaiting();
     if (w !== waitingSeen) { waitingSeen = w; found = null; if (job && job.what !== 'send') stop(''); if (!job) text('driveGetStatus', ''); }
@@ -213,7 +225,7 @@ export function createDriveMediaPanel(o) {
     const getting = !!job && job.what !== 'send';
     $('driveFindBtn').disabled = !ready || !!job || o.isBusy();
     show('driveGetBtn', !!found && found.hits.length > 0 && !getting);
-    $('driveGetBtn').disabled = !ready || !!job || o.isBusy();
+    $('driveGetBtn').disabled = !ready || !!job || status.working() || o.isBusy();
     show('driveGetStopBtn', getting); show('driveGetBar', !!job && job.what === 'get');
     text('driveGetWhy', why);
   }
@@ -222,7 +234,7 @@ export function createDriveMediaPanel(o) {
 
   /** 押した 1 回分の通信。 @param {'send'|'get'|'find'} what @param {(signal: AbortSignal) => Promise<string>} fn 返す文を status の欄に出す */
   async function work(what, fn, auto = '') {
-    if (job) return;
+    if (job || status.working()) return;
     const me = job = { what, ctl: new AbortController(), why: '', auto }, line = what === 'send' ? 'driveMediaStatus' : 'driveGetStatus';
     draw();
     let done;
@@ -230,6 +242,7 @@ export function createDriveMediaPanel(o) {
     job = null;
     text(line, me.ctl.signal.aborted ? me.why || TEXT.cancelled : done);
     draw();
+    if (what !== 'find') void status.changed();
   }
 
   /** 控えにある素材が、今もドライブにあるかを確かめる（読むだけ。送らない）。 */
@@ -251,10 +264,11 @@ export function createDriveMediaPanel(o) {
 
   /** @param {string} [auto] 自動で始めたときの、プロジェクト。空ならボタンから */
   async function send(auto = '') {
-    if (job || o.control.view().kind === 'nas') return;
+    if (job || status.working() || o.control.view().kind === 'nas') return;
     // 自動は、始める時点でもう一度確かめる（待っている間に、手動にした・編集が替わった・書き出しを始めた）
     if (auto && (idOfProject() !== auto || settings.mediaMode(auto) !== 'auto' || halted.has(auto) || o.isExporting())) return;
-    const items = auto ? itemsOf().filter(i => !confirmed.has(i.key) && !absent.has(i.key)) : itemsOf();
+    const removed = new Set(settings.removedMedia());
+    const items = auto ? itemsOf().filter(i => !confirmed.has(i.key) && !absent.has(i.key) && !removed.has(i.key)) : itemsOf();
     if (!media || !items.length) return;
     // 写真があるときは、知らせてから、もう一度押してもらう（自動は、切り替えるときに知らせてある）
     if (!auto && items.some(i => i.kind === 'photo') && photoAsked !== signature(items)) { photoAsked = signature(items); text('driveMediaStatus', PHOTO_NOTE + 'よければ、もう一度押してください。'); draw(); return; }
@@ -269,13 +283,15 @@ export function createDriveMediaPanel(o) {
         if (signal.aborted) return TEXT.cancelled;
         const entry = entries.find((/** @type {any} */ e) => sameMedia(item.fingerprint, e));
         if (!entry) { results.set(item.key, TEXT.missing); absent.add(item.key); missing++; continue; }
+        if (!auto) settings.setRemovedMedia(item.key, false); // 手で送り直した
+        const stored = realName(entry.name) || item.name;
         const head = item.name + '（' + (n + 1) + ' / ' + items.length + '）';
         text('driveMediaStatus', head + ' を送っています…'); $('driveMediaBar').value = 0;
         let file;
         try { file = (await o.mediaStore.open(entry.id)).file; } catch (_) { results.set(item.key, textOf('source-error')); return item.name + ': ' + textOf('source-error'); }
         const mime = entry.mime || item.mime;
         const r = await client.upload({
-          source: blobSource(file), name: item.name + (/** @type {any} */ (EXT)[mime] || ''), kind: item.kind, sha256: item.fingerprint.sha256, ...(mime ? { mimeType: mime } : {}),
+          source: blobSource(file), name: driveName(stored, mime), kind: item.kind, sha256: item.fingerprint.sha256, ...(mime ? { mimeType: mime } : {}),
           resume: tickets.get(item.key) || null, allowUnknownSpace: unknownSpace === item.key, signal,
           onResume: (/** @type {any} */ t) => { if (t) tickets.set(item.key, t); else tickets.delete(item.key); },
           onProgress: (/** @type {any} */ p) => { $('driveMediaBar').value = p.total ? p.done / p.total : 0; text('driveMediaStatus', head + (p.phase === 'hash' ? ' を確かめています… ' : ' を送っています… ') + Math.floor(100 * p.done / p.total) + ' %'); }
@@ -326,7 +342,7 @@ export function createDriveMediaPanel(o) {
         for (const [n, h] of f.hits.entries()) {
           const m = h.missing, kind = m.audio ? 'audio' : m.image ? 'image' : 'video', sha = 'sha256:' + m.fingerprint.sha256.toLowerCase();
           const head = (n + 1) + ' / ' + f.hits.length + ' 個目';
-          const id = o.newId(), dest = createStoreDest({ backend: o.backend, id, sha256: sha, mimeOf: mimeReader(kind, o.inspectAudio) });
+          const id = o.newId(), dest = createStoreDest({ backend: o.backend, id, sha256: sha, mimeOf: mimeReader(kind, o.inspectAudio), name: m.name });
           /** @type {any} */ let r;
           try {
             r = (await o.backend.withWriteLock(async () => {
