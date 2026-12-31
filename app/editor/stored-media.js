@@ -1,5 +1,6 @@
 // 保存庫の動画を消す前の確かめと、同じ動画を 2 本入れないための片付け。編集画面と、保存庫の試験ページの両方で使う。DOM に触らない。
 // 決まり: 動画は SHA-256 と大きさで見分ける。枠が読めないときは「使っていない」とみなさない。
+import { otherProfileEdits } from '../account/other-edits.js';
 import { CURRENT, PREVIOUS, sameMedia, usedAssets } from '../edit-store/index.js';
 import { EXPORT_LOCK } from '../export/store.js';
 import { OPFS_LOCK_NAME } from '../media-store/opfs-backend.js';
@@ -7,7 +8,7 @@ import { OPFS_LOCK_NAME } from '../media-store/opfs-backend.js';
 /** 1 回目に押したときに出す文。editing・library・library-unknown のときは消せない。 @type {Readonly<Record<'editing'|'library'|'library-unknown'|'slot'|'unknown'|'free', string>>} */
 export const DELETE_TEXT = Object.freeze({
   editing: '今開いている編集で使っているため、消せません（元に戻す・やり直すで戻る分も含みます）。',
-  library: '編集の一覧にある編集が使っているため、消せません。使っている編集を一覧から消すと、消せるようになります。',
+  library: '編集の一覧にある編集（別のアカウントの分も含みます）が使っているため、消せません。使っている編集を一覧から消すと、消せるようになります。',
   'library-unknown': '編集の一覧に読めない編集があり、この動画を使っているか確かめられないため、消せません。',
   slot: 'この動画を使っている編集は、同じ動画を選び直すまで開けなくなります。よければ、もう一度押してください。',
   unknown: '保存した編集を読めないため、この動画を使っているか確かめられません。消してよければ、もう一度押してください。',
@@ -24,7 +25,7 @@ export const projectUses = (project, entry) => usedAssets(project).some(a => !!a
  * stamp は、調べたときの様子（答え・一覧・2 つの枠の saveToken）。2 回目に押したとき、違っていたら 1 回目からやり直す。
  * 消せない答え（library・library-unknown）の stamp は毎回違う値にする: 「1 回目と同じ様子なら消す」呼ぶ側が、そのままでも消さないように。
  * editStore.loadListed（編集の一覧）があれば、一覧の全部の編集も見る。
- * @param {{entry: {id: string, size: number, sha256: string}, mediaStore: any, editStore: any, isEditing?: (entry: any) => boolean, kept?: any}} o kept: 閉じる直前の編集の控え（あれば、その編集データ）
+ * @param {{entry: {id: string, size: number, sha256: string}, mediaStore: any, editStore: any, isEditing?: (entry: any) => boolean, kept?: any, otherEdits?: () => Promise<any[]>}} o kept: 閉じる直前の編集の控え（あれば、その編集データ）
  * @returns {Promise<{kind: 'editing'|'library'|'library-unknown'|'slot'|'unknown'|'free', stamp: string}>}
  */
 export async function inspectUse(o) {
@@ -35,6 +36,8 @@ export async function inspectUse(o) {
   /** @type {any[]|null} */ let listed = [];
   if (typeof o.editStore.loadListed === 'function') try { listed = await o.editStore.loadListed(); } catch (_) { listed = null; }
   /** @type {'editing'|'library'|'library-unknown'|'slot'|'unknown'|'free'} */ let kind = 'free';
+  // 別のアカウントの編集も、同じ素材を使うことがある
+  if (listed) try { listed = [...listed, .../** @type {any[]} */ (await (o.otherEdits || otherProfileEdits)())]; } catch (_) { listed = null; }
   if (o.isEditing && o.isEditing(o.entry)) kind = 'editing';
   else if (listed && listed.some(s => s.status === 'ok' && projectUses(s.doc.project, o.entry))) kind = 'library';
   else if (!listed || listed.some(s => s.status !== 'ok')) kind = 'library-unknown';

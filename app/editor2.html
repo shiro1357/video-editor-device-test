@@ -14,6 +14,7 @@
 <meta name="theme-color" content="#1e2024">
 <link rel="icon" type="image/png" sizes="192x192" href="./pwa/icons/icon-192.png">
 <link rel="apple-touch-icon" href="./pwa/icons/apple-touch-icon-180.png">
+<script src="./account/scope.js"></script>
 <link rel="stylesheet" href="./editor/page.css">
 <link rel="stylesheet" href="./editor/start-panel.css">
 <link rel="stylesheet" href="./editor/drive-media-panel.css">
@@ -55,6 +56,7 @@
 <!-- 今の部品をそのまま読み込み、ui2/shell.js が配置の上の動きだけを足す（VS-54） -->
 <script type="module" src="./editor/page.js"></script>
 <script type="module" src="./ui2/shell.js"></script>
+<script type="module" src="./ui2/account-panel.js"></script>
 <script type="module" src="./ui2/screen-fit.js"></script>
 <script type="module" src="./ui2/text-presets.js"></script>
 <script type="module" src="./ui2/text-details.js"></script>
@@ -244,6 +246,17 @@
     </div>
     <p id="cloudListText" class="muted"></p>
     <ul id="cloudList" class="store-list"></ul>
+  </div>
+  <div id="accountBox" class="drive-media" hidden>
+    <h3>アカウント</h3>
+    <p id="accountNow" class="muted"></p>
+    <p class="muted">プロジェクトの一覧・自分の設定・フォント・画面の設定は、アカウントごとに分かれます。動画などの素材は、この端末に共通で残ります。この端末を使う人から隠す仕組みではありません。</p>
+    <div class="row">
+      <button type="button" class="btn" id="accountAddBtn" hidden>別のアカウントに切り替える</button>
+      <button type="button" class="btn" id="accountUnlinkBtn" hidden>紐付けを外す</button>
+    </div>
+    <ul id="accountList" class="store-list"></ul>
+    <p id="accountMessage" class="state" role="status" aria-live="polite"></p>
   </div>
   <div id="librarySync" class="drive-media" hidden>
     <h3>保存したものをそろえる</h3>
