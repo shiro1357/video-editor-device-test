@@ -24,9 +24,9 @@ export function typeQuery(accept) {
 }
 const quote = (/** @type {string} */ s) => "'" + s.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
 
-/** 一覧の条件。folder: 'root'（マイドライブ）・'shared'（共有アイテム）・フォルダーの id。search があれば、ドライブ全体から名前で探す。 @param {{folder: string, search: string, accept: string}} i */
+/** 一覧の条件。folder: 'root'（マイドライブ）・'shared'（共有アイテム）・'recent'（最近使った項目）・フォルダーの id。search があれば、ドライブ全体から名前で探す。 @param {{folder: string, search: string, accept: string}} i */
 export function listQuery(i) {
-  const where = i.search ? 'name contains ' + quote(i.search) : i.folder === 'shared' ? 'sharedWithMe=true' : quote(i.folder) + ' in parents';
+  const where = i.search ? 'name contains ' + quote(i.search) : i.folder === 'shared' ? 'sharedWithMe=true' : i.folder === 'recent' ? "mimeType!='" + FOLDER_MIME + "'" : quote(i.folder) + ' in parents';
   return [where, 'trashed=false', typeQuery(i.accept)].filter(Boolean).join(' and ');
 }
 
@@ -67,7 +67,7 @@ export function createGoogleDriveSource(o) {
         const search = (i.search || '').trim();
         for (let n = 0; n < EMPTY_PAGES; n++) {
           const p = new URLSearchParams({ q: listQuery({ folder: i.folder, search, accept: i.accept }), fields: 'nextPageToken,files(id,name,mimeType,size)', pageSize: String(PAGE_SIZE), supportsAllDrives: 'true', includeItemsFromAllDrives: 'true' });
-          if (!search) p.set('orderBy', 'folder,name_natural'); // 名前で探すときは、並べ替えを指定しない
+          if (!search) p.set('orderBy', i.folder === 'recent' ? 'recency desc' : 'folder,name_natural'); // 名前で探すときは、並べ替えを指定しない
           if (next) p.set('pageToken', next);
           const data = /** @type {any} */ (await get(API + '/drive/v3/files?' + p, {}, r => r.json(), i.signal));
           if (!data || !Array.isArray(data.files)) return { status: 'error', entries: [], next: null };
