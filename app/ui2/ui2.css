@@ -10,9 +10,12 @@ body { touch-action: manipulation; }
 .ui2 *, .export-overlay { overscroll-behavior: contain; }
 
 /* ---- 格子 ---- */
+/* 左右の欄の幅。横長の画面では、承認した 268px・308px の 1.25 倍（利用者の指示）。縦向きや幅の狭い画面では、映像が細くなりすぎるので元の幅のまま（境目の 1000px は「実験的な初期値」） */
+:root { --side-l: 268px; --side-r: 308px; }
+@media (min-width: 1000px) { :root { --side-l: 335px; --side-r: 385px; } }
 .work.ui2, .work.ui2.no-edit { display: grid; grid-template-columns: 88px minmax(0, 1fr) 0px 68px; grid-template-rows: 52px minmax(0, 1fr) auto; gap: 3px; column-gap: 3px;
   height: 100vh; height: 100dvh; min-height: 560px; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--bg); transition: grid-template-columns 0.16s ease; }
-.work.ui2.props-open { grid-template-columns: 88px minmax(0, 1fr) 308px 68px; }
+.work.ui2.props-open { grid-template-columns: 88px minmax(0, 1fr) var(--side-r) 68px; }
 @media (prefers-reduced-motion: reduce) { .work.ui2 { transition: none; } }
 
 /* ---- ボタン ---- */
@@ -46,9 +49,9 @@ body { touch-action: manipulation; }
 .ui2-meter i { width: 10px; height: 72px; background: var(--p3); border-radius: 2px; }
 .ui2-meter span { grid-column: 1 / -1; }
 
-/* ---- 中央: 左の欄 268px とプレビュー ---- */
+/* ---- 中央: 左の欄とプレビュー ---- */
 .ui2-center { grid-column: 2; grid-row: 2; position: relative; display: flex; gap: 3px; min-width: 0; min-height: 0; }
-.ui2 .below.ui2-drawer { position: relative; flex: 0 0 auto; width: 268px; max-width: none; margin: 0; padding: 0 10px 16px; overflow-y: auto; overflow-x: hidden; background: var(--p1); overflow-wrap: anywhere; }
+.ui2 .below.ui2-drawer { position: relative; flex: 0 0 auto; width: var(--side-l); max-width: none; margin: 0; padding: 0 10px 16px; overflow-y: auto; overflow-x: hidden; background: var(--p1); overflow-wrap: anywhere; }
 .ui2 .below.ui2-drawer[data-view=""] { width: 0; padding: 0; visibility: hidden; overflow: hidden; }
 .ui2-drawer > section { display: none; }
 .ui2-drawer[data-view="media"] > section[data-view="media"], .ui2-drawer[data-view="audio"] > section[data-view="audio"], .ui2-drawer[data-view="text"] > section[data-view="text"],
@@ -85,7 +88,7 @@ body { touch-action: manipulation; }
 /* ---- 右の欄 ---- */
 .ui2-props { grid-column: 3; grid-row: 2; min-width: 0; min-height: 0; overflow: hidden; background: var(--p1); visibility: hidden; }
 .work.ui2.props-open .ui2-props { visibility: visible; }
-.ui2-props-in { width: 308px; height: 100%; overflow-y: auto; padding: 6px; }
+.ui2-props-in { width: var(--side-r); height: 100%; overflow-y: auto; padding: 6px; }
 .ui2-order { display: flex; gap: 6px; margin-bottom: 6px; }
 .ui2-order .btn { flex: 1; }
 .ui2 .text-panel { flex: none; margin-bottom: 6px; border-color: var(--line); border-radius: 4px; }

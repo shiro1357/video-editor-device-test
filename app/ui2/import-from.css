@@ -1,0 +1,21 @@
+/* Google ドライブから取り込む画面。大きさは実験的な初期値。 */
+.if-dialog { box-sizing: border-box; width: min(560px, 94vw); max-height: 88dvh; padding: 12px; border: 1px solid var(--edge, #555); border-radius: 10px; background: var(--p1, #222); color: var(--fg, #eee); }
+.if-dialog[open] { display: flex; flex-direction: column; gap: 8px; }
+.if-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.if-dialog [hidden] { display: none; }
+.if-dialog :is(h2, p) { margin: 0; }
+.if-dialog h2 { font-size: 15px; }
+.if-dialog .row { display: flex; align-items: center; gap: 8px; margin: 0; }
+.if-dialog .btn { min-height: 44px; padding: 0 12px; }
+.if-dialog input { box-sizing: border-box; width: 100%; min-height: 44px; font-size: 16px; }
+.if-tabs .btn { flex: 1 1 0; }
+.if-dialog .if-tabs .btn[aria-pressed="true"] { border-color: var(--ac, #54c4ba); background: var(--ac, #54c4ba); color: var(--on, #000); }
+.if-login, .if-device { display: flex; flex-direction: column; gap: 8px; }
+.if-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.if-browse { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1 1 auto; }
+.if-where { font-size: 12px; overflow-wrap: anywhere; }
+.if-list { flex: 1 1 auto; min-height: 80px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.if-dialog .if-list .if-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-bottom: 4px; text-align: left; }
+.if-item span { min-width: 0; overflow-wrap: anywhere; }
+.if-item small { flex: none; }
+.if-dialog .if-item[aria-pressed="true"] { border-color: var(--ac, #54c4ba); background: var(--ac, #54c4ba); color: var(--on, #000); }

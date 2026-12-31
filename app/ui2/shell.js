@@ -21,7 +21,7 @@ $('ui2VoiceSlot').append($('voiceAddBtn'));
 const visualsToggle = $('stripVisualsBox')?.closest('label');
 if (visualsToggle) $('ui2SettingsSlot').append(visualsToggle);
 
-// ---- 左の欄（268px） ----
+// ---- 左の欄（幅は ui2.css の --side-l） ----
 const NAMES = { media: 'メディア', audio: 'オーディオ', text: 'テキスト', graphic: 'グラフィック', voice: 'VOICEVOX', settings: 'プロジェクト設定', list: '編集の一覧', drive: 'Google ドライブ', export: 'エクスポート' };
 Object.assign(NAMES, { effect: 'エフェクト', transition: 'トランジション' }); // VS-68
 /** @param {string} view '' なら閉じる */

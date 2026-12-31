@@ -1,6 +1,8 @@
 // クラウド保存の核（VS-02f）の決まった値。待ち時間・回数・大きさは「実験的な初期値」で、ユーザーの承認済みの値ではない。
 
 export const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+/** 素材をドライブから取り込むときだけ求める、読むだけの許可（D-162）。保存の許可（SCOPE）とは別に持つ。 */
+export const READ_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
 export const GIS_SRC = 'https://accounts.google.com/gsi/client';
 export const API = 'https://www.googleapis.com';
 export const LOGIN_TIMEOUT_MS = 180000;

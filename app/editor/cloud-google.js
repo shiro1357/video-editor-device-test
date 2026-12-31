@@ -1,6 +1,6 @@
 // クラウド保存（VS-05）の、ブラウザーの部品とのつなぎ。編集画面で外部へ通信するのは、このファイルだけ（使い始めるまで呼ばれない）。
 // 宛先は app/cloud-store/constants.js の決まった 2 つ（ログインの部品・ドライブの API）。CSP（editor.html）と sw.js も同じ宛先だけを通す。
-import { createCloudSync, createDriveMedia, createDriveStorage, createGoogleAuth, md5 } from '../cloud-store/index.js';
+import { createCloudSync, createDriveMedia, createDriveStorage, createGoogleAuth, md5, READ_SCOPE } from '../cloud-store/index.js';
 import { createSha256 } from '../media-store/sha256-stream.js';
 import { EDIT_FILE_FORMAT } from '../edit-store/constants.js';
 import { editFileText } from '../edit-store/index.js';
@@ -33,3 +33,6 @@ export const googleParts = () => ({
 
 /** 素材の置き場の部品（VS-39）。drive-media-panel.js に渡す。作っただけでは通信しない。 @param {any} auth cloud-control.js のログインの窓口 */
 export const googleMedia = auth => createDriveMedia({ auth, fetch: (url, init) => window.fetch(url, init), now: () => Date.now(), createSha256, ...timers });
+
+/** ドライブから素材を取り込むときの、読むだけの許可（D-162）。保存のログインとは別。作っただけでは通信しない。 @param {string} clientId */
+export const googleReadAuth = clientId => createGoogleAuth({ clientId, scope: READ_SCOPE, loadScript, getOauth2: () => /** @type {any} */ (window).google?.accounts?.oauth2, now: () => Date.now(), ...timers });

@@ -9,7 +9,7 @@
   .ui2 .below.ui2-drawer:not([data-view="list"]):not([data-shown="list"]) { transition: width 0.26s ease, padding 0.26s ease, visibility 0.26s; }
   /* 動いている間は、中身を開ききった幅のままにする（文が折り返し直さない） */
   .ui2 .below.ui2-drawer[data-moving] { overflow-x: hidden; }
-  .ui2 .below.ui2-drawer[data-moving] > * { min-width: 248px; }
+  .ui2 .below.ui2-drawer[data-moving] > * { min-width: calc(var(--side-l) - 20px); }
 
   /* 右の欄: 閉じる間も中身が見えている */
   .ui2 .ui2-props { transition: visibility 0.26s; }
