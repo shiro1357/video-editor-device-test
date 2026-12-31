@@ -10,7 +10,7 @@
   'use strict';
   root.APP_SHELL = {
     // キャッシュ名は 'app-shell-v2-' + フォルダー + ':' + version になる（sw.js）。
-    version: '2027-01-07.29',
+    version: '2027-01-08.1',
     files: [
     './index.html',
     './import-source/sources.js',
@@ -255,6 +255,13 @@
     './editor/audio-info.js',
     './editor/cloud-control.js',
     './editor/cloud-google.js',
+    './account/scope.js',
+    './account/profiles.js',
+    './account/app-profiles.js',
+    './account/google-identity.js',
+    './account/other-edits.js',
+    './ui2/account-panel.js',
+    './editor/client-id.js',
     './editor/cloud-log.js',
     './editor/cloud-panel.js',
     './editor/cloud-settings.js',

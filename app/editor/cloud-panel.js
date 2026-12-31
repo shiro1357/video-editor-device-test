@@ -1,6 +1,7 @@
 // 編集画面の「Google ドライブ」の節と、上の短い知らせ（VS-05）。DOM だけを受け持つ。中身は cloud-control.js、文は cloud-text.js。書き込みは textContent だけ。
 import { ACTION_TEXT, CHANGED_TEXT, CHOICE_TEXT, CLIENT_ID_TEXT, cloudText, CONFIRM_MAYBE, CONFIRM_OPEN, CONFIRM_UNSENT, CONFLICT_TEXT, entryText, failureText, LEFT_TEXT, loginText, MISSING_CHOICE, newestFirst, noticeText } from './cloud-text.js';
 import { checkClientId } from './cloud-settings.js';
+import { BUILT_IN_CLIENT_ID } from './client-id.js';
 import { messageFor } from './messages.js';
 
 const SLOT_TEXT = messageFor('SLOT_CHANGED');
@@ -108,7 +109,7 @@ export function createCloudPanel(o) {
     text('cloudState', shown ? t.text : '今は使っていません。'); const detail = t.detail + (shown && v.left ? LEFT_TEXT : ''); text('cloudDetail', detail); $('cloudDetail').hidden = detail === '';
     $('cloudStartBtn').hidden = shown || intro; $('cloudIntro').hidden = shown || !intro;
     $('cloudOn').hidden = !on;
-    $('cloudSetup').hidden = !on && !intro;
+    $('cloudSetup').hidden = !!BUILT_IN_CLIENT_ID || (!on && !intro);
     $('cloudListBtn').disabled = stuck || !v.canList;
     const has = control.hasClientId();
     text('cloudIdState', has ? 'この端末に覚えています。貼り直すと入れ替わります。' : 'まだ覚えていません。');

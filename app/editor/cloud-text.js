@@ -48,13 +48,14 @@ export const LOGIN_TEXT = Object.freeze({
   timeout: 'ログインの返事がありませんでした。編集は続けられます。',
   cancelled: '待つのをやめました。編集は続けられます。',
   'not-ready': 'ログインの準備ができていません。少し待ってから押してください。',
-  error: 'ログインできませんでした。もう一度押してください。'
+  error: 'ログインできませんでした。もう一度押してください。',
+  'other-account': 'この端末の今のデータとは別の Google アカウントです。下の「アカウント」で切り替えてから、ログインしてください。'
 });
 /** @param {string} status */
 export const loginText = status => LOGIN_TEXT[status] || LOGIN_TEXT.error;
 
 /** 上にも短く出す理由（押しても何も起きないように見えないため） @type {Readonly<Record<string, string>>} */
-export const LOGIN_TOP = Object.freeze({ 'popup-closed': '窓が閉じられました', 'popup-failed': '窓を開けませんでした', denied: '許可されませんでした', 'scope-missing': '許可が足りません', 'config-error': '設定が合っていません', timeout: '返事がありませんでした', error: 'ログインできませんでした' });
+export const LOGIN_TOP = Object.freeze({ 'popup-closed': '窓が閉じられました', 'popup-failed': '窓を開けませんでした', denied: '許可されませんでした', 'scope-missing': '許可が足りません', 'config-error': '設定が合っていません', timeout: '返事がありませんでした', error: 'ログインできませんでした', 'other-account': '別のアカウントです' });
 
 /** クライアント ID の入力の結果。 @type {Readonly<Record<string, string>>} */
 export const CLIENT_ID_TEXT = Object.freeze({

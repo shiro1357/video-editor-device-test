@@ -14,7 +14,9 @@ const hasScope = (/** @type {any} */ s, /** @type {string} */ scope) => typeof s
 
 /**
  * @param {{clientId: string, loadScript: (src: string) => Promise<void>, getOauth2: () => any, now: () => number,
- *   setTimeout: (f: () => void, ms: number) => any, clearTimeout: (t: any) => void, onChange?: () => void, scope?: string}} o
+ *   setTimeout: (f: () => void, ms: number) => any, clearTimeout: (t: any) => void, onChange?: () => void, scope?: string, prompt?: string,
+ *   verify?: (authorization: string) => Promise<string>}} o
+ *   verify: 許可を使い始める前の確かめ（どのアカウントか）。'ok' 以外を返したら、許可は捨てて、その名前を login の結果にする。
  *   scope: 求める許可（渡さなければ drive.file）。
  *   loadScript: ログインの部品を読む（ページ側が用意する）。getOauth2: 読んだあとの google.accounts.oauth2。
  *   onChange: 許可が付いた・無くなったとき（同期の係の authChanged() につなぐ）。
@@ -60,17 +62,23 @@ export function createGoogleAuth(o) {
         try {
           o.getOauth2().initTokenClient({
             client_id: o.clientId, scope, include_granted_scopes: false,
-            callback: (/** @type {any} */ r) => {
+            callback: async (/** @type {any} */ r) => {
               if (active !== me) return;
               if (!r || r.error) return me.finish(r && r.error === 'access_denied' ? 'denied' : r && CONFIG_ERRORS.has(r.error) ? 'config-error' : 'error');
               if (typeof r.access_token !== 'string' || r.access_token === '') return me.finish('error');
               if (!hasScope(r.scope, scope)) return me.finish('scope-missing');
-              const sec = Number(r.expires_in);
+              const sec = Number(r.expires_in), expiresAt = Number.isFinite(sec) && sec > 0 ? o.now() + sec * 1000 : null;
+              if (o.verify) {
+                let v = 'error';
+                try { v = await o.verify('Bearer ' + r.access_token); } catch (_) { /* 確かめられなければ使わない */ }
+                if (active !== me) return;
+                if (v !== 'ok') return me.finish(v);
+              }
               me.finish('ok');
-              setGrant({ token: r.access_token, expiresAt: Number.isFinite(sec) && sec > 0 ? o.now() + sec * 1000 : null });
+              setGrant({ token: r.access_token, expiresAt });
             },
             error_callback: (/** @type {any} */ e) => me.finish((e && POPUP_ERRORS[e.type]) || 'error')
-          }).requestAccessToken({ prompt: '' });
+          }).requestAccessToken({ prompt: o.prompt || '' });
         } catch (_) { me.finish('error'); }
       });
     },
