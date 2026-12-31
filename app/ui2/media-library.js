@@ -1,6 +1,7 @@
 // 素材の欄（メディア）の見せ方と操作: 小さな絵・プレビューと右下の「追加」・絵の 2 回押しで追加・タイムラインへのドラッグ（指・マウス）。
 // 素材を読む・タイムラインへ入れるのは editor/page.js の窓口（__editorV5）だけ。一覧の行は editor/materials-panel.js が作ったものに足す。表示は textContent だけ。
 import * as place from './place-drag.js';
+import { createThumbCache } from './thumb-cache.js';
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
 const v5 = () => /** @type {any} */ (window).__editorV5;
@@ -85,6 +86,7 @@ function videoThumb(file) {
   });
 }
 let making = false;
+const cache = createThumbCache();
 /** 絵の無い行を 1 つ選んで作る。書き出し・再生の間は作らない。 */
 async function nextThumb() {
   if (making || $('below').dataset.view !== 'media' || page()?.isPlaying() || (edit() && !page().idle())) return;
@@ -98,6 +100,7 @@ async function nextThumb() {
     if (got?.kind === 'video') c = await videoThumb(got.file);
     else if (got?.kind === 'image') { const b = await createImageBitmap(got.file); c = draw(b, b.width, b.height); b.close(); }
     thumbs.set(id, /** @type {any} */ (c));
+    if (c) cache.set(li.dataset.key, c);
   } catch (_) { thumbs.set(id, null); } finally { making = false; }
 }
 

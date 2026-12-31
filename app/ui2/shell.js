@@ -28,11 +28,21 @@ Object.assign(NAMES, { effect: 'エフェクト', transition: 'トランジシ�
 function openDrawer(view) {
   if (drawer.dataset.view !== view) drawer.scrollTop = 0;
   drawer.dataset.view = view;
+  if (view !== 'drive') setWide(false);
+  $('ui2DrawerWide').hidden = view !== 'drive';
   // 左の欄は縦いっぱいに開くので、開くときは右の欄を閉じる（VS-87）
   if (view && work.classList.contains('props-open')) { pinned = false; drawProps(); }
   setText($('ui2DrawerName'), /** @type {any} */ (NAMES)[view] || '');
   for (const b of /** @type {any} */ (document.querySelectorAll('[data-open]'))) b.setAttribute('aria-pressed', String(b.dataset.open === view));
 }
+/** Google ドライブの欄だけ、画面いっぱいに広げて見られる。 @param {boolean} on */
+function setWide(on) {
+  drawer.classList.toggle('ui2-wide', on);
+  const b = $('ui2DrawerWide');
+  b.setAttribute('aria-pressed', String(on));
+  setText(b, on ? '元の大きさ' : '大きく表示');
+}
+$('ui2DrawerWide').addEventListener('click', () => setWide(!drawer.classList.contains('ui2-wide')));
 for (const b of /** @type {any} */ (document.querySelectorAll('[data-open]'))) b.addEventListener('click', () => openDrawer(drawer.dataset.view === b.dataset.open ? '' : b.dataset.open));
 $('ui2DrawerClose').addEventListener('click', () => openDrawer(''));
 /** 今の部品が「下の欄へ」と送る所は、欄を開いてから見せる。 @param {string} buttonId @param {string} view @param {string} targetId */
@@ -52,11 +62,11 @@ const drawAlerts = () => { const some = shownAlerts().length > 0, off = alertsCl
   if ($('ui2Alerts').hidden !== off) $('ui2Alerts').hidden = off;
   if ($('ui2AlertsOpen').hidden !== button) $('ui2AlertsOpen').hidden = button; // 閉じても、開き直せる
 };
-function openAlerts() { alertsClosed = false; drawAlerts(); }
+function openAlerts() { setWide(false); alertsClosed = false; drawAlerts(); }
 let alertsBefore = /** @type {string[]} */ ([]);
 new MutationObserver(() => {
   const now = shownAlerts();
-  if (now.some(id => !alertsBefore.includes(id))) alertsClosed = false; // 新しく出たものは、閉じていても見せる
+  if (now.some(id => !alertsBefore.includes(id))) { alertsClosed = false; setWide(false); } // 新しく出たものは、閉じていても見せる
   alertsBefore = now;
   drawAlerts();
 }).observe($('ui2Alerts'), { subtree: true, attributes: true, attributeFilter: ['hidden'] });

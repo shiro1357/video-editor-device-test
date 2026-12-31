@@ -5,6 +5,7 @@ import { codeOf, messageFor } from './messages.js';
 import { busyElsewhere, editingElsewhere, inspectUse } from './stored-media.js';
 import { entryKind, opfsSupport } from '../media-store/index.js';
 import { KIND_NAME } from './importing.js';
+import { thumbKey } from '../ui2/thumb-cache.js';
 
 /** 1 回に選べる本数（指示書は 2〜5 本。1 本でも始められる）。 */
 export const MAX_PICKS = 5;
@@ -31,6 +32,7 @@ export function createMaterialsPanel(page, { $, setText, say, refresh, redraw, r
       box.replaceChildren(...page.rows.map(r => {
         const li = document.createElement('li'); li.className = 'store-item';
         const s = document.createElement('span'); s.className = 'name'; s.textContent = r.text;
+        const f = document.createElement('small'); f.className = 'ml-file'; f.textContent = r.entry.name || ''; f.hidden = !r.entry.name;
         const b = document.createElement('button'); b.type = 'button'; const [cls, label, spoken] = ROW_BUTTON[r.kind]; b.className = 'btn ' + cls; b.textContent = label; b.setAttribute('aria-label', r.name + spoken);
         if (r.kind === 'image') b.addEventListener('click', () => { void exclusive(async () => { if (!page.ed) say(messageFor('IMAGE_NEEDS_EDIT')); else if (leaveText()) await useImage(r.entry); }); });
         else if (r.kind === 'audio') b.addEventListener('click', () => { void exclusive(async () => { const why = page.ed && page.ed.session.problems(headFrame()).bgmAdd; if (!page.ed) say(messageFor('BGM_NEEDS_EDIT')); else if (why) refuse(why); else if (leaveText()) await useBgm(r.entry); }); });
@@ -39,7 +41,8 @@ export function createMaterialsPanel(page, { $, setText, say, refresh, redraw, r
         d.addEventListener('click', () => onDelete(r));
         const n = document.createElement('p'); n.className = 'warn del-note'; n.setAttribute('role', 'status'); n.hidden = true;
         li.dataset.id = r.id;
-        li.append(s, b, d, n);
+        li.dataset.key = thumbKey(r.entry);
+        li.append(s, f, b, d, n);
         return li;
       }));
     }

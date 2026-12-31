@@ -53,6 +53,17 @@ body { touch-action: manipulation; }
 .ui2-center { grid-column: 2; grid-row: 2; position: relative; display: flex; gap: 3px; min-width: 0; min-height: 0; }
 .ui2 .below.ui2-drawer { position: relative; flex: 0 0 auto; width: var(--side-l); max-width: none; margin: 0; padding: 0 10px 16px; overflow-y: auto; overflow-x: hidden; background: var(--p1); overflow-wrap: anywhere; }
 .ui2 .below.ui2-drawer[data-view=""] { width: 0; padding: 0; visibility: hidden; overflow: hidden; }
+.ui2 .below.ui2-drawer.ui2-wide { position: fixed; inset: 0; z-index: 20; width: auto; padding: env(safe-area-inset-top) max(16px, calc((100% - 900px) / 2)) calc(24px + env(safe-area-inset-bottom)); }
+.ui2-head-btns { display: flex; gap: 8px; }
+.ui2-drawer-head [hidden] { display: none; }
+.thumb { width: 64px; height: 36px; object-fit: cover; border-radius: 4px; flex: 0 0 auto; }
+.ml-file { display: block; color: var(--fg2); overflow-wrap: anywhere; }
+.ds-list .ds-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ds-list .ds-text { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.ds-list .ds-text small { display: block; color: var(--fg2); }
+.ds-none { width: 64px; height: 36px; border: 1px solid var(--edge); border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: var(--fg2); flex: 0 0 auto; }
+.ds-badge { font-size: 12px; border: 1px solid var(--edge); border-radius: 10px; padding: 1px 8px; }
+.ds-badge.ds-both { border-color: var(--ac); }
 .ui2-drawer > section { display: none; }
 .ui2-drawer[data-view="media"] > section[data-view="media"], .ui2-drawer[data-view="audio"] > section[data-view="audio"], .ui2-drawer[data-view="text"] > section[data-view="text"],
 .ui2-drawer[data-view="graphic"] > section[data-view="graphic"], .ui2-drawer[data-view="voice"] > section[data-view="voice"], .ui2-drawer[data-view="settings"] > section[data-view="settings"],

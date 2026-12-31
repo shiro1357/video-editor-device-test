@@ -25,15 +25,15 @@ function tick() {
   if ($('below').dataset.view !== 'media') return;
   const e = edit(), all = e ? materials(e.session.project) : [];
   // 名前は、下の保存庫の一覧と同じ番号にする
-  const rows = all.map(a => { const li = storeRow(a.storageRef.slice(PREFIX.length)); return { asset: a, there: !!li, name: li ? li.querySelector('.name').textContent : a.displayName }; });
-  const key = JSON.stringify([rows.map(r => [r.asset.id, r.name, r.there])]);
+  const rows = all.map(a => { const li = storeRow(a.storageRef.slice(PREFIX.length)); return { asset: a, there: !!li, name: li ? li.querySelector('.name').textContent : a.displayName, file: li?.querySelector('.ml-file')?.textContent || '' }; });
+  const key = JSON.stringify([rows.map(r => [r.asset.id, r.name, r.file, r.there])]);
   if (key === shown) return;
   shown = key;
   box.hidden = !rows.length;
   list.replaceChildren(...rows.map(r => {
     const li = make('li'), b = make('button');
     b.type = 'button'; b.className = 'btn'; b.dataset.kind = r.asset.kind; b.disabled = !r.there;
-    b.append(make('span', r.name), make('small', r.there ? 'プレビュー' : '素材一覧にありません'));
+    b.append(make('span', r.name), ...(r.file ? [make('small', r.file)] : []), make('small', r.there ? 'プレビュー' : '素材一覧にありません'));
     b.addEventListener('click', () => { void preview(r.asset.storageRef.slice(PREFIX.length)); });
     li.append(b);
     return li;

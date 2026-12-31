@@ -3,7 +3,7 @@
 //
 // 決まり:
 // - 始めるのは、呼ぶ側の呼び出しだけ（作っただけでは、何も通信しない）。
-// - ドライブのファイルを、消さない・ごみ箱へ入れない・上書きしない。
+// - ドライブのファイルを、完全には消さない・上書きしない。ごみ箱へ移すのは trash（呼ぶ側が、利用者に確かめてから。D-165）だけ。
 // - 再開用の URL は、許可と同じ扱い。渡すのは控え（resume / onResume）の中だけで、status・進み具合・例外には入れない。
 // - メモリーに持つのは、送るときは 1 回分（UPLOAD_CHUNK_BYTES）、取り戻すときは届いたかたまりか HASH_BLOCK_BYTES まで。
 import {
@@ -216,6 +216,18 @@ export function createDriveMedia(o) {
     list: (i = {}) => safely(async () => { const r = await readMedia(null, i.signal); return { status: 'ok', entries: r.files, complete: r.complete }; }),
 
     /** 同じ中身（大きさと指紋）のファイルがあるか。 @param {{sha256: string, size: number, signal?: AbortSignal}} i */
+    /** このアプリの素材を、ごみ箱へ移す。素材でないもの（編集データ・ほかのファイル）は、断る。 @param {{id: string, signal?: AbortSignal}} i */
+    trash: i => safely(async () => {
+      const { id, signal } = i;
+      if (!idOk(id)) return { status: 'invalid-input' };
+      const info = await retrying(() => json(M.getMedia(id), signal), signal);
+      if (info.trashed === true) return { status: 'ok' };
+      const m = info.id === id ? M.mediaOf(info) : null;
+      if (!m || !['video', 'bgm', 'photo', 'export'].includes(String(m.kind))) return { status: 'not-ours' };
+      const done = await json(M.trashMedia(id), signal);
+      return { status: done.trashed === true ? 'ok' : 'bad-response' };
+    }),
+
     find: i => safely(async () => {
       const sha = String(i.sha256).replace(/^sha256:/, '');
       if (!M.shaOk(sha) || !M.sizeOk(i.size)) return { status: 'invalid-input' };
