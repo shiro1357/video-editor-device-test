@@ -2,6 +2,8 @@
 // page: page.js と分けた部品が一緒に使う値の入れ物（読むのは ed・waiting・importCtl）。deps: 画面の道具と、保存庫・調べる係。
 import { sameMedia } from '../edit-store/index.js';
 import { toStillFile } from '../image/index.js';
+import { CONVERTIBLE_CODES } from '../video/convert-args.js';
+import { convertVideo } from '../video/convert.js';
 import { toSdrVideoFile } from '../video/hdr-to-sdr.js';
 import { analyzeImage, audioMime, checkBeforeImport } from './materials.js';
 import { importCodeOf, messageFor } from './messages.js';
@@ -9,8 +11,29 @@ import { dropDuplicate } from './stored-media.js';
 
 export const KIND_NAME = Object.freeze({ video: '動画', audio: '音', image: '画像' });
 
-/** @param {any} page @param {{$: (id: string) => any, setText: (el: any, v: string) => void, redraw: () => void, refreshList: () => Promise<void>, mediaStore: any, inspect: (file: Blob) => Promise<any>, inspectAudio: (file: Blob) => Promise<any>, storageLog: any}} deps */
-export function createImporting(page, { $, setText, redraw, refreshList, mediaStore, inspect, inspectAudio, storageLog }) {
+/** 変換するか聞くときの文。 */
+export const CONVERT_QUESTION = 'この動画は、そのままでは取り込めません。\n\nこの端末の中で、使える形（MP4）に変換して取り込みますか？\n・時間がかかります（1 分の動画で数分以上）。画面を開いたまま待ってください\n・10 分まで。大きい動画は、長い辺 1920 に小さくします\n・元の動画は変わりません';
+
+/** @param {any} page @param {{$: (id: string) => any, setText: (el: any, v: string) => void, redraw: () => void, refreshList: () => Promise<void>, mediaStore: any, inspect: (file: Blob) => Promise<any>, inspectAudio: (file: Blob) => Promise<any>, storageLog: any, ask?: (text: string) => boolean, convert?: typeof convertVideo}} deps */
+export function createImporting(page, { $, setText, redraw, refreshList, mediaStore, inspect, inspectAudio, storageLog, ask = text => globalThis.confirm(text), convert = convertVideo }) {
+  /** そのまま使えるかを確かめる。使えなくても、変換すれば使える見込みがあれば、聞いてから変換する。 @param {File} file @param {AbortSignal} signal @returns {Promise<File>} */
+  async function usableVideo(file, signal) {
+    try { await checkBeforeImport(file, { inspect, signal }); return file; } catch (e) {
+      const code = /** @type {any} */ (e).code;
+      // 足りない動画の選び直しでは変換しない（元のファイルと照合するため）
+      if (signal.aborted || page.waiting || !CONVERTIBLE_CODES.has(code) || !ask(CONVERT_QUESTION)) throw e;
+    }
+    $('importBar').value = 0;
+    setText($('importText'), '変換の準備をしています…（初めては、部品の読み込みに時間がかかります）');
+    // 長い処理なので、画面が自動で消えないように頼む（使えない端末では、何もしない）
+    const awake = await globalThis.navigator?.wakeLock?.request('screen').catch(() => null);
+    /** @type {File} */ let made;
+    try { made = await convert(file, { signal, onProgress: r => { $('importBar').value = r; setText($('importText'), '変換しています… ' + Math.round(r * 100) + '%（画面を開いたまま待ってください）'); } }); }
+    finally { void awake?.release().catch(() => {}); }
+    await checkBeforeImport(made, { inspect, signal });
+    return made;
+  }
+
   /** @param {any[]} missing */
   function showMissing(missing) {
     $('missingList').replaceChildren(...missing.map(m => {
@@ -41,7 +64,7 @@ export function createImporting(page, { $, setText, redraw, refreshList, mediaSt
       let mime = file.type;
       if (kind === 'audio') mime = audioMime((await inspectAudio(file)).stream.codec);
       else if (kind === 'image') mime = (await analyzeImage(file)).mimeType; // 中身で見分けた種類
-      else await checkBeforeImport(file, { inspect, signal: ctl.signal });
+      else file = await usableVideo(file, ctl.signal);
       const { entry: added } = await mediaStore.importFile(file, {
         signal: ctl.signal, mime,
         onProgress: p => { $('importBar').value = p.total ? p.bytes / p.total : 1; setText($('importText'), '取り込んでいます… ' + (p.bytes / 1048576).toFixed(1) + ' / ' + (p.total / 1048576).toFixed(1) + ' MB'); }
