@@ -13,7 +13,9 @@
 .if-login, .if-device { display: flex; flex-direction: column; gap: 8px; }
 .if-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .if-browse { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1 1 auto; }
-.if-where { font-size: 12px; overflow-wrap: anywhere; }
+.if-where { display: flex; flex: 1 1 0; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; font-size: 12px; white-space: nowrap; }
+.if-where > * { flex: none; }
+.if-dialog .if-where .if-crumb { font-size: 12px; min-width: 44px; padding: 0 8px; }
 .if-list { flex: 1 1 auto; min-height: 80px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .if-dialog .if-list .if-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-bottom: 4px; text-align: left; }
 .if-item span { min-width: 0; overflow-wrap: anywhere; }

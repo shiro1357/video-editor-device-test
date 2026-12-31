@@ -56,7 +56,7 @@ export function createImportFrom(o) {
   const deviceBox = make('div', { className: 'if-device' }, make('p', { className: 'muted', textContent: 'この端末の写真・ファイルから選びます。iPad では「ファイル」の中の Google Drive や NAS も選べます。' }), deviceBtn);
   const searchInput = make('input', { type: 'search', id: 'importFromSearch', placeholder: '名前で探す' }), searchBtn = make('button', { type: 'submit', className: 'btn', textContent: '探す' });
   const search = make('form', { className: 'row' }, searchInput, searchBtn);
-  const up = button('importFromUp', '← 戻る'), where = make('span', { className: 'if-where' });
+  const up = button('importFromUp', '← 戻る'), where = make('nav', { id: 'importFromWhere', className: 'if-where', ariaLabel: '今いる場所' });
   const list = make('ul', { id: 'importFromList', className: 'if-list' }), more = button('importFromMore', 'もっと見る');
   const browse = make('div', { className: 'if-browse' }, search, make('div', { className: 'row' }, up, where), list, more);
   const status = make('p', { id: 'importFromStatus', className: 'state', role: 'status' });
@@ -99,7 +99,8 @@ export function createImportFrom(o) {
     deviceBox.hidden = drive;
     loginBox.hidden = !drive || granted; idRow.hidden = !!settings.clientId();
     browse.hidden = !granted;
-    up.hidden = !path.length && !query; where.textContent = query ? '「' + query + '」を探した結果' : ['マイドライブ', ...path.map(p => p.name)].join(' / ');
+    up.hidden = !path.length && !query;
+    drawWhere();
     more.hidden = !next; more.disabled = !!running;
     searchBtn.disabled = up.disabled = !!running;
     take.hidden = !granted; take.disabled = !!running || !picked.size;
@@ -107,7 +108,7 @@ export function createImportFrom(o) {
     stop.hidden = !downloading;
     const rows = entries.map(e => {
       if (e.folder) {
-        const b = button('', '📁 ' + e.name, 'btn if-item');
+        const b = button('', (e.id === 'recent' ? '🕘 ' : '📁 ') + e.name, 'btn if-item');
         b.disabled = !!running;
         b.addEventListener('click', () => { path.push({ id: e.id, name: e.name }); query = ''; searchInput.value = ''; void load(); });
         return make('li', {}, b);
@@ -126,6 +127,21 @@ export function createImportFrom(o) {
     list.replaceChildren(...rows);
   }
 
+  /** 開いている場所（depth: 上から何段までを残すか。0 はマイドライブ）へ移る。 @param {number} depth */
+  function go(depth) {
+    path = path.slice(0, depth); query = ''; searchInput.value = ''; void load();
+  }
+  /** 今いる場所の表示。途中の名前を押すと、そこへ飛ぶ。今いる所は、押せない。 */
+  function drawWhere() {
+    const names = ['マイドライブ', ...path.map(p => p.name), ...(query ? ['「' + query + '」を探した結果'] : [])];
+    where.replaceChildren(...names.flatMap((name, i) => {
+      const last = i === names.length - 1, c = last ? make('span', { textContent: name, ariaCurrent: 'location' }) : button('', name, 'btn if-crumb');
+      if (!last) { c.disabled = !!running; c.addEventListener('click', () => go(i)); }
+      return i ? [make('span', { textContent: '/', ariaHidden: 'true' }), c] : [c];
+    }));
+    where.scrollLeft = where.scrollWidth; // 深い所では、今いる側を見せる
+  }
+
   /** @param {boolean} [add] 続きを足す */
   async function load(add = false) {
     running?.abort();
@@ -138,8 +154,8 @@ export function createImportFrom(o) {
     running = null; loading = false;
     if (r.status === 'ok') {
       entries = entries.concat(r.entries); next = r.next;
-      // 共有されたものは、マイドライブの一番上から開く
-      if (!add && !path.length && !query) entries.unshift({ id: 'shared', name: '共有アイテム', folder: true });
+      // 最近使ったものと共有されたものは、マイドライブの一番上から開く
+      if (!add && !path.length && !query) entries.unshift({ id: 'recent', name: '最近使った項目', folder: true }, { id: 'shared', name: '共有アイテム', folder: true });
       say(r.entries.length ? '' : next ? 'ここまでには、使えるファイルがありません。「もっと見る」で続きを探せます。' : '使えるファイルはありません。');
     } else say(TEXT[r.status] || TEXT.error);
     draw();
