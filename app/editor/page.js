@@ -155,7 +155,6 @@ const page = {
   together: !!document.querySelector('[data-panels="together"]')
 };
 /** 編集の一覧（library-panel.js）。下で作る @type {any} */ let libraryPanel = null;
-/** 次に押したら、すぐにファイルを選ぶ画面を開く（枠は確かめた） */ let fileNext = false;
 /** 閉じる直前の編集を、まだ枠へ戻せていない（空き不足など）。2: もう一度押すと捨てる、と知らせた */ let stuck = 0;
 /** ファイルを選びに行く前に確かめた、枠の様子 @type {any} */ let fileSeen = null;
 /** @type {Record<string, number>} */ const openFailures = {};
@@ -589,14 +588,9 @@ $('resumeBtn').addEventListener('click', () => { page.confirming = ''; void excl
 $('previousBtn').addEventListener('click', () => { page.confirming = ''; void exclusive(() => openSaved('previous')); });
 $('openFileBtn').addEventListener('click', () => {
   if (hasEdit() && page.confirming !== 'file') { askAgain('file'); return; }
-  // 2 回目: 選ぶ画面は、押したその場でしか開けない。枠が変わっていないかは、選んだあとに確かめる
-  if (page.confirming === 'file' || fileNext) { fileSeen = fileNext ? { mark: null, token: null } : page.seen; fileNext = false; page.confirming = ''; refresh(); $('editInput').click(); return; }
-  void exclusive(async () => {
-    if ((await claim(null)).state === 'ask') { askAgain('file'); return; } // 別の画面が、編集を始めていた
-    fileSeen = { mark: null, token: null };
-    if (navigator.userActivation && !navigator.userActivation.isActive) { fileNext = true; setText($('openStatus'), 'もう一度「ファイルから開く」を押してください。'); return; } // 読むのに時間がかかり、押したことにならなくなった
-    $('editInput').click();
-  });
+  // 選ぶ画面は、押したその場で開く。iPad の Safari は、保存の読み込みなどを待ってからだと、何も言わずに開かないことがある。枠が変わっていないかは、選んだあとに確かめる
+  fileSeen = page.confirming === 'file' ? page.seen : { mark: null, token: null };
+  page.confirming = ''; refresh(); $('editInput').click();
 });
 $('takeSavedBtn').addEventListener('click', () => {
   if (page.confirming !== 'take') { page.confirming = 'take'; refresh(); return; }
