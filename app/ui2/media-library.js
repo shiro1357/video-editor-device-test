@@ -1,4 +1,4 @@
-// 素材の欄（メディア）の見せ方と操作: 小さな絵・プレビューと右下の「追加」・タイムラインへのドラッグ（指・マウス）。
+// 素材の欄（メディア）の見せ方と操作: 小さな絵・プレビューと右下の「追加」・絵の 2 回押しで追加・タイムラインへのドラッグ（指・マウス）。
 // 素材を読む・タイムラインへ入れるのは editor/page.js の窓口（__editorV5）だけ。一覧の行は editor/materials-panel.js が作ったものに足す。表示は textContent だけ。
 import * as place from './place-drag.js';
 
@@ -12,6 +12,9 @@ const make = (/** @type {string} */ tag, /** @type {string} */ cls = '', /** @ty
 const DRAG_PX = 10;
 /** 長押しでもドラッグを始める時間（実験的な初期値） */
 const HOLD_MS = 350;
+/** 同じ絵をこの間隔より早く 2 回押したら、そのまま追加する（実験的な初期値） */
+const DOUBLE_MS = 400;
+/** 直前に押した絵 */ let lastTap = { id: '', at: 0 };
 
 // ---- プレビュー ----
 const box = make('div', 'ml-preview'), stage = make('div', 'ml-stage'), bar = make('div', 'ml-bar'), title = make('span', 'ml-title');
@@ -181,7 +184,13 @@ function drag(tile, id) {
     end();
   });
   tile.addEventListener('pointercancel', end);
-  tile.addEventListener('click', () => { if (!dragged) void preview(id); dragged = false; });
+  // 1 回押すとプレビュー、続けて 2 回押すと「追加」と同じ
+  tile.addEventListener('click', () => {
+    if (dragged) { dragged = false; lastTap.id = ''; return; }
+    const now = performance.now(), twice = lastTap.id === id && now - lastTap.at < DOUBLE_MS;
+    lastTap = twice ? { id: '', at: 0 } : { id, at: now };
+    if (twice) { hide(); void v5().addMaterial(id, null); } else void preview(id);
+  });
 }
 
 new MutationObserver(decorate).observe($('storeList'), { childList: true });
