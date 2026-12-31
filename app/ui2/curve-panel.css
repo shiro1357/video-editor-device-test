@@ -16,7 +16,7 @@
 .ui2 .cp-chip { position: relative; min-height: 36px; min-width: 44px; padding: 0 14px; font-size: 13px; }
 .ui2 .cp-chip::after { content: ""; position: absolute; inset: -5px 0; }
 .ui2 .cp-chip[aria-pressed="true"] { background: var(--ac); color: var(--on); font-weight: 700; box-shadow: none; }
-.cp-graph { display: block; width: 276px; height: 214px; box-sizing: border-box; flex: none; border: 1px solid var(--edge); border-radius: 2px; background: var(--bg, #000); touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; }
+.cp-graph { display: block; width: 100%; height: auto; aspect-ratio: 276 / 214; box-sizing: border-box; flex: none; border: 1px solid var(--edge); border-radius: 2px; background: var(--bg, #000); touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; }
 .cp-grid { fill: none; stroke: var(--p3, var(--edge)); stroke-width: 1.5; }
 .cp-grid.half { stroke-width: 1; stroke-dasharray: 3 5; }
 .cp-arms { fill: none; stroke: var(--ac); stroke-width: 1.6; stroke-dasharray: 4 4; }

@@ -10,9 +10,13 @@
   'use strict';
   root.APP_SHELL = {
     // キャッシュ名は 'app-shell-v2-' + フォルダー + ':' + version になる（sw.js）。
-    version: '2027-01-07.24',
+    version: '2027-01-07.27',
     files: [
     './index.html',
+    './import-source/sources.js',
+    './import-source/google-drive.js',
+    './ui2/import-from.js',
+    './ui2/import-from.css',
     './manifest.webmanifest',
     './pwa/icons/apple-touch-icon-180.png',
     './pwa/icons/icon-192.png',

@@ -1,10 +1,10 @@
 /* 承認した見本の配置と見た目（VS-74）。ui2.css のあとに読み、上書きする。
-   見本の寸法: 上の帯 52px、左の列 58px（VS-87 で 88px の 3 分の 2 にした）、右の欄 308px、右端 68px。タイムラインの高さ（画面の 49%）などは「実験的な初期値」。 */
+   見本の寸法: 上の帯 52px、左の列 58px（VS-87 で 88px の 3 分の 2 にした）、右の欄 308px（今は 1.25 倍。ui2.css の --side-r）、右端 68px。タイムラインの高さ（画面の 49%）などは「実験的な初期値」。 */
 .ui2-rail, .ui2-side { grid-row: 2 / 4; }
 .ui2-props { grid-row: 2 / 4; }
 /* 左の欄も右の欄と同じく、上の帯の下からいちばん下まで開く（VS-87）。欄の幅の分だけ、映像とタイムラインが右へ寄る */
 .work.ui2, .work.ui2.no-edit { position: relative; grid-template-columns: 58px auto minmax(0, 1fr) 0px 68px; }
-.work.ui2.props-open { grid-template-columns: 58px auto minmax(0, 1fr) 308px 68px; }
+.work.ui2.props-open { grid-template-columns: 58px auto minmax(0, 1fr) var(--side-r) 68px; }
 .ui2-center { display: contents; }
 .ui2 .below.ui2-drawer { grid-column: 2; grid-row: 2 / 4; min-height: 0; }
 .ui2-preview { grid-column: 3; grid-row: 2; }
@@ -50,7 +50,7 @@
 .ui2-side .ui2-space { display: none; }
 
 /* ---- 再生の帯: 左に時刻、中央に 前へ・丸い再生・次へ、右に拡大率。縦は細く（押す所は、見た目より上下に広げる） ---- */
-.ui2-transport { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0 8px; padding: 0 10px; }
+.ui2-transport { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); align-items: center; gap: 0 8px; padding: 0 10px; }
 .ui2-time { grid-column: 1; grid-row: 1; justify-self: start; font-size: 14px; }
 .ui2-playgroup { grid-column: 2; grid-row: 1; gap: 14px; }
 .ui2-zoomgroup { grid-column: 3; grid-row: 1; justify-self: end; }
@@ -76,7 +76,7 @@
 
 /* ---- 右の欄: 名前と × / プリセット / 上のボタン / 縦に長い一覧（節と折りたたみ） ---- */
 .ui2-props { display: flex; flex-direction: column; }
-.ui2-props > * { flex: none; width: 308px; box-sizing: border-box; }
+.ui2-props > * { flex: none; width: var(--side-r); box-sizing: border-box; }
 .ui2-props > .ui2-props-in { flex: 1 1 0; min-height: 0; height: auto; padding: 0 10px; position: relative; overscroll-behavior: contain; }
 .ui2-props[data-side="info"] > :not(.ui2-head, .vs77-info) { display: none; }
 .ui2-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 50px; border-bottom: 2px solid var(--line); padding-left: 16px; }

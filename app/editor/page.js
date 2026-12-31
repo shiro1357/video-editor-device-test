@@ -30,6 +30,7 @@ import { createCloudSettings } from './cloud-settings.js';
 import { createDesktopInput, dropKind } from './desktop.js';
 import { clipIn, insertBefore } from './place.js';
 import { createDriveMediaPanel } from './drive-media-panel.js';
+import { createImportFrom } from '../ui2/import-from.js';
 import { createLibrarySyncPanel } from '../ui2/library-sync-panel.js';
 import { createExportLog } from './export-log.js';
 import { createExporting } from './exporting.js';
@@ -84,6 +85,7 @@ const cloudPanel = createCloudPanel({ $, control: cloud, now: () => Date.now(), 
 
 const driveMedia = createDriveMediaPanel({ $, control: cloud, createMedia: googleMedia, mediaStore, backend: createOpfsBackend(), inspectAudio, newId, getProject: () => (page.ed ? page.ed.session.project : null), getWaiting: () => page.waiting, isBusy: () => page.busy, isExporting: () => page.exporting, run: fn => exclusive(fn), refreshList: () => refreshList() });
 const librarySync = createLibrarySyncPanel({ control: cloud, createMedia: googleMedia, newId, isBusy: () => page.busy || page.exporting, isExporting: () => page.exporting });
+createImportFrom({ isBusy: () => page.busy || page.switching || page.exporting }); // ファイルを選ぶ画面（端末・ドライブ。D-162）
 
 /** ここと、分けた部品（importing.js など）が一緒に使う値の入れ物。画面の外（window）には出さない。秘密（ドライブの許可・クライアント ID）は入れない */
 const page = {

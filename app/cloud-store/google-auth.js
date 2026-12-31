@@ -10,16 +10,18 @@ import { GIS_SRC, LOGIN_TIMEOUT_MS, SCOPE } from './constants.js';
 
 const CONFIG_ERRORS = new Set(['invalid_client', 'unauthorized_client', 'redirect_uri_mismatch', 'origin_mismatch', 'invalid_request', 'invalid_scope']);
 /** @type {Record<string, string>} */ const POPUP_ERRORS = { popup_closed: 'popup-closed', popup_failed_to_open: 'popup-failed' };
-const hasScope = (/** @type {any} */ s) => typeof s === 'string' && s.split(/\s+/).includes(SCOPE);
+const hasScope = (/** @type {any} */ s, /** @type {string} */ scope) => typeof s === 'string' && s.split(/\s+/).includes(scope);
 
 /**
  * @param {{clientId: string, loadScript: (src: string) => Promise<void>, getOauth2: () => any, now: () => number,
- *   setTimeout: (f: () => void, ms: number) => any, clearTimeout: (t: any) => void, onChange?: () => void}} o
+ *   setTimeout: (f: () => void, ms: number) => any, clearTimeout: (t: any) => void, onChange?: () => void, scope?: string}} o
+ *   scope: 求める許可（渡さなければ drive.file）。
  *   loadScript: ログインの部品を読む（ページ側が用意する）。getOauth2: 読んだあとの google.accounts.oauth2。
  *   onChange: 許可が付いた・無くなったとき（同期の係の authChanged() につなぐ）。
  * @returns {AuthProvider}
  */
 export function createGoogleAuth(o) {
+  const scope = o.scope || SCOPE;
   const clientOk = typeof o.clientId === 'string' && /^[0-9]+-[0-9a-z]+\.apps\.googleusercontent\.com$/.test(o.clientId);
   let ready = false;
   /** @type {{token: string, expiresAt: number|null}|null} */ let grant = null;
@@ -57,12 +59,12 @@ export function createGoogleAuth(o) {
         timer = o.setTimeout(() => me.finish('timeout'), LOGIN_TIMEOUT_MS);
         try {
           o.getOauth2().initTokenClient({
-            client_id: o.clientId, scope: SCOPE, include_granted_scopes: false,
+            client_id: o.clientId, scope, include_granted_scopes: false,
             callback: (/** @type {any} */ r) => {
               if (active !== me) return;
               if (!r || r.error) return me.finish(r && r.error === 'access_denied' ? 'denied' : r && CONFIG_ERRORS.has(r.error) ? 'config-error' : 'error');
               if (typeof r.access_token !== 'string' || r.access_token === '') return me.finish('error');
-              if (!hasScope(r.scope)) return me.finish('scope-missing');
+              if (!hasScope(r.scope, scope)) return me.finish('scope-missing');
               const sec = Number(r.expires_in);
               me.finish('ok');
               setGrant({ token: r.access_token, expiresAt: Number.isFinite(sec) && sec > 0 ? o.now() + sec * 1000 : null });
