@@ -53,6 +53,7 @@
 <link rel="stylesheet" href="./ui2/dial-cards.css">
 <link rel="stylesheet" href="./ui2/prerender.css">
 <link rel="stylesheet" href="./ui2/media-library.css">
+<link rel="stylesheet" href="./ui2/unify.css">
 <!-- 今の部品をそのまま読み込み、ui2/shell.js が配置の上の動きだけを足す（VS-54） -->
 <script type="module" src="./editor/page.js"></script>
 <script type="module" src="./ui2/shell.js"></script>
@@ -179,7 +180,7 @@
   </div>
   <p id="importText" class="state" role="status" aria-live="polite"></p>
   <progress id="importBar" max="1" value="0" hidden></progress>
-  <p class="muted">絵を押すとプレビューで見られます。右下の「追加」を押すか、タイムラインへ引っぱって入れます。絵を素早く 2 回押すと、すぐに入ります。</p>
+  <details class="ui2-help"><summary>素材の使い方</summary><p class="muted">絵を押すとプレビューで見られます。右下の「追加」を押すか、タイムラインへ引っぱって入れます。絵を素早く 2 回押すと、すぐに入ります。</p></details>
   <ul id="storeList" class="store-list"></ul>
   <p id="pickText" class="state">まだ選んでいません。</p>
   <div class="row">
@@ -192,8 +193,8 @@
   <p id="confirmText" class="warn" hidden></p>
   <p id="materialStatus" class="state" role="status" aria-live="polite"></p>
   <p id="colorNote" class="warn" hidden></p>
-  <p class="muted">使わない動画・音・画像は、一覧の「消す」を 2 回押すと消えます。容量を見るには <a href="./media-store-probe.html">素材の保存の試験ページ</a> を使います。</p>
-  <details class="ml-help"><summary>使える素材と注意</summary>
+  <details class="ui2-help"><summary>素材の消し方</summary><p class="muted">使わない動画・音・画像は、一覧の「消す」を 2 回押すと消えます。容量を見るには <a href="./media-store-probe.html">素材の保存の試験ページ</a> を使います。</p></details>
+  <details class="ml-help ui2-help"><summary>使える素材と注意</summary>
   <p class="muted">MP4 と MOV（H.264・HEVC）が使えます。HDR の動画と、Windows での HEVC は使えません。動画はこの端末の中で処理します。BGM に使える音は、WAV・MP3・M4A（AAC）です。写真は、JPEG と PNG（動かない画像）が使えます。どれも、自動では外部へ送りません（Google ドライブの欄の「素材をドライブに送る」を押したときだけ送ります）。「選ぶ」を何本か押して「この動画で始める」「追加（末尾に足す）」を押すと、まとめて並べられます（1 回に 5 本まで）。</p>
   </details>
 </section>
@@ -208,7 +209,7 @@
   </div>
   <p id="fileConfirm" class="warn" hidden></p>
   <p id="openStatus" class="state" role="status" aria-live="polite"></p>
-  <p class="muted">書き出すファイルに入るのは、切り方・並べ方・入れた文字・BGM の置き方と音量・写真の置き方と大きさ・向きと、見ていた位置だけです。動画と音と写真そのものは入りません。</p>
+  <details class="ui2-help"><summary>ファイルに入るもの</summary><p class="muted">書き出すファイルに入るのは、切り方・並べ方・入れた文字・BGM の置き方と音量・写真の置き方と大きさ・向きと、見ていた位置だけです。動画と音と写真そのものは入りません。</p></details>
   <p class="muted">この端末の保存は、ブラウザーの都合（空きが足りない・長く開かない・サイトのデータを消すなど）で消えることがあります。大事な編集は、ファイルにも書き出してください。</p>
 </section>
 <section id="librarySection" data-view="list">
@@ -232,7 +233,8 @@
   </div>
   <div id="cloudIntro" class="export-box" hidden>
     <p><strong>送るのは、切り方・並べ方・入れた文字・BGM の置き方と音量・写真の置き方と大きさ・向き・見ていた位置・素材の元のファイル名と、同じ動画・音・写真かを確かめるための印（大きさと指紋）だけです。動画・BGM の音・写真そのものは、自動では送りません。「素材をドライブに置く」の「素材をドライブに送る」を押したときだけ送ります。</strong>別の端末で開くときは、同じ動画と音と写真がその端末にも要ります。</p>
-    <p class="muted">始めると、Google のログインの部品を読み込みます。保存で使えるのは、このアプリが作ったファイルだけです（素材をドライブから取り込むときは、別に、読むだけの許可を求めます）。共有のパソコンでは使わないでください。</p>
+    <details class="ui2-help"><summary>ログインについて</summary><p class="muted">始めると、Google のログインの部品を読み込みます。保存で使えるのは、このアプリが作ったファイルだけです（素材をドライブから取り込むときは、別に、読むだけの許可を求めます）。</p></details>
+    <p class="muted">共有のパソコンでは使わないでください。</p>
     <div class="row">
       <button type="button" class="btn main" id="cloudEnableBtn">使い始める</button>
       <button type="button" class="btn" id="cloudIntroCancelBtn">やめる</button>
@@ -250,7 +252,7 @@
   <div id="accountBox" class="drive-media" hidden>
     <h3>アカウント</h3>
     <p id="accountNow" class="muted"></p>
-    <p class="muted">プロジェクトの一覧・自分の設定・フォント・画面の設定は、アカウントごとに分かれます。動画などの素材は、この端末に共通で残ります。この端末を使う人から隠す仕組みではありません。</p>
+    <details class="ui2-help"><summary>アカウントで分かれるもの</summary><p class="muted">プロジェクトの一覧・自分の設定・フォント・画面の設定は、アカウントごとに分かれます。動画などの素材は、この端末に共通で残ります。この端末を使う人から隠す仕組みではありません。</p></details>
     <div class="row">
       <button type="button" class="btn" id="accountAddBtn" hidden>別のアカウントに切り替える</button>
       <button type="button" class="btn" id="accountUnlinkBtn" hidden>紐付けを外す</button>
@@ -260,7 +262,7 @@
   </div>
   <div id="librarySync" class="drive-media" hidden>
     <h3>保存したものをそろえる</h3>
-    <p class="muted">自分で保存したカーブ・クリップ・自分の設定と、取り込んだフォント・立ち絵の素材を、自分の Google ドライブに置いて、ほかの端末にも入れます。1 つが 50MB を超えるものは送りません。立ち絵の素材やフォントは、利用規約で外への保存が禁じられていないか確かめてください。ここで消しても、ほかの端末とドライブからは消えません。</p>
+    <details class="ui2-help"><summary>そろえる物と注意</summary><p class="muted">自分で保存したカーブ・クリップ・自分の設定と、取り込んだフォント・立ち絵の素材を、自分の Google ドライブに置いて、ほかの端末にも入れます。1 つが 50MB を超えるものは送りません。立ち絵の素材やフォントは、利用規約で外への保存が禁じられていないか確かめてください。ここで消しても、ほかの端末とドライブからは消えません。</p></details>
     <label><input type="checkbox" id="librarySyncAuto"> 自動でそろえる（ログインしている間）</label>
     <div class="row">
       <button type="button" class="btn" id="librarySyncBtn" disabled>今すぐそろえる</button>
@@ -343,7 +345,7 @@
     <button type="button" class="btn" id="closeBtn" disabled>編集を終える</button>
   </div>
   <p id="resourceText" class="muted"></p>
-  <p class="muted">記録には、操作の種類と回数・できなかった理由・文字と BGM と画像の数・時間・写真を絵にする時間・再生の記録（音の準備の時間・鳴らせなかった量・音の大きさの最大・音の出口を作り直した回数と理由など）・直前に開いていたこのページの再生 20 回分の数字と操作の回数（この端末に控えたもの）・保存と取り込みの回数と時間・動画の書き出しの結果・Google ドライブの使い方（回数・結果・時間）・片付け後の資源だけが入ります（ファイル名・動画と音の中身・編集データ・クリップの位置・入れた文字の文・ログインの許可・クライアント ID は入りません）。</p>
+  <details class="ui2-help"><summary>記録に入るもの</summary><p class="muted">記録には、操作の種類と回数・できなかった理由・文字と BGM と画像の数・時間・写真を絵にする時間・再生の記録（音の準備の時間・鳴らせなかった量・音の大きさの最大・音の出口を作り直した回数と理由など）・直前に開いていたこのページの再生 20 回分の数字と操作の回数（この端末に控えたもの）・保存と取り込みの回数と時間・動画の書き出しの結果・Google ドライブの使い方（回数・結果・時間）・片付け後の資源だけが入ります（ファイル名・動画と音の中身・編集データ・クリップの位置・入れた文字の文・ログインの許可・クライアント ID は入りません）。</p></details>
 </section>
 <input type="file" id="mediaInput" class="picker" multiple accept="video/*,image/*,audio/*,.mp4,.mov,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.mp3,.m4a,.wav" tabindex="-1" aria-hidden="true">
 <input type="file" id="videoInput" class="picker" accept="video/mp4,video/quicktime,video/*,.mp4,.mov" tabindex="-1" aria-hidden="true">
