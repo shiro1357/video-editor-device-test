@@ -1,7 +1,7 @@
 // クラウド保存（VS-05）の、この端末だけの設定と控え（localStorage）。編集データには入れない。許可（アクセストークン）はここに来ない。
 // - 使うか・クライアント ID・読むまで残すお知らせ・「どの編集がドライブのどのファイルか、最後に合わせた版」。
 // - localStorage が使えない・書けないときは、ページを開いている間だけ覚える（例外を外へ出さない）。
-import { BUILT_IN_CLIENT_ID } from './client-id.js';
+import { BUILT_IN_CLIENT_ID, RETIRED_CLIENT_IDS } from './client-id.js';
 import { DEFAULT_DESTINATION, destinationOf } from '../cloud-store/destinations.js';
 
 export const ENABLED_KEY = 'editor.cloud/1';
@@ -57,7 +57,7 @@ export function createCloudSettings(getStorage, builtInId = BUILT_IN_CLIENT_ID) 
     enabled: () => get(ENABLED_KEY) === 'on',
     setEnabled: (/** @type {boolean} */ on) => put(ENABLED_KEY, on ? 'on' : null),
     /** 覚えたクライアント ID（形が違えば無いものとする）。 */
-    clientId() { const c = checkClientId(get(CLIENT_KEY)), built = checkClientId(builtInId); return c.ok ? c.id : built.ok ? built.id : null; },
+    clientId() { const c = checkClientId(get(CLIENT_KEY)), built = checkClientId(builtInId); return c.ok && !RETIRED_CLIENT_IDS.includes(c.id) ? c.id : built.ok ? built.id : null; },
     /** 形を確かめてから覚える。だめなら覚えない（前のものはそのまま）。 @param {unknown} raw */
     setClientId(raw) { const c = checkClientId(raw); if (c.ok) put(CLIENT_KEY, c.id); return c; },
     forgetClientId() { put(CLIENT_KEY, null); },
