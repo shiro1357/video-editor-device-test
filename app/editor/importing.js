@@ -2,8 +2,8 @@
 // page: page.js と分けた部品が一緒に使う値の入れ物（読むのは ed・waiting・importCtl）。deps: 画面の道具と、保存庫・調べる係。
 import { sameMedia } from '../edit-store/index.js';
 import { toStillFile } from '../image/index.js';
-import { CONVERTIBLE_CODES } from '../video/convert-args.js';
-import { convertVideo } from '../video/convert.js';
+import { CONVERTIBLE_AUDIO_CODES, CONVERTIBLE_CODES } from '../video/convert-args.js';
+import { convertAudio, convertVideo } from '../video/convert.js';
 import { toSdrVideoFile } from '../video/hdr-to-sdr.js';
 import { analyzeImage, audioMime, checkBeforeImport } from './materials.js';
 import { importCodeOf, messageFor } from './messages.js';
@@ -15,8 +15,28 @@ export const KIND_NAME = Object.freeze({ video: '動画', audio: '音', image: '
 /** 変換するか聞くときの文。 */
 export const CONVERT_QUESTION = 'この動画は、そのままでは取り込めません。\n\nこの端末の中で、使える形（MP4）に変換して取り込みますか？\n・時間がかかります（1 分の動画で数分以上）。画面を開いたまま待ってください\n・10 分まで。大きい動画は、長い辺 1920 に小さくします\n・元の動画は変わりません';
 
-/** @param {any} page @param {{$: (id: string) => any, setText: (el: any, v: string) => void, redraw: () => void, refreshList: () => Promise<void>, mediaStore: any, inspect: (file: Blob) => Promise<any>, inspectAudio: (file: Blob) => Promise<any>, storageLog: any, ask?: (text: string) => boolean, convert?: typeof convertVideo}} deps */
-export function createImporting(page, { $, setText, redraw, refreshList, mediaStore, inspect, inspectAudio, storageLog, ask = text => globalThis.confirm(text), convert = convertVideo }) {
+/** @param {any} page @param {{$: (id: string) => any, setText: (el: any, v: string) => void, redraw: () => void, refreshList: () => Promise<void>, mediaStore: any, inspect: (file: Blob) => Promise<any>, inspectAudio: (file: Blob) => Promise<any>, storageLog: any, ask?: (text: string) => boolean, convert?: typeof convertVideo, toWav?: typeof convertAudio}} deps */
+export function createImporting(page, { $, setText, redraw, refreshList, mediaStore, inspect, inspectAudio, storageLog, ask = text => globalThis.confirm(text), convert = convertVideo, toWav = convertAudio }) {
+  /** そのまま使える音はそのまま。使えない形式は、聞かずに WAV に変換する（動画を選んだときは、音だけを取り出す）。 @param {File} file @param {AbortSignal} signal @returns {Promise<File>} */
+  async function usableAudio(file, signal) {
+    try { await inspectAudio(file); return file; } catch (e) {
+      if (signal.aborted || !CONVERTIBLE_AUDIO_CODES.has(/** @type {any} */ (e).code)) throw e;
+    }
+    setText($('importText'), '音を変換する準備をしています…（初めては、部品の読み込みに時間がかかります）');
+    try {
+      return await toWav(file, { signal, onProgress: r => { $('importBar').value = r; setText($('importText'), '音を変換しています… ' + Math.round(r * 100) + '%'); } });
+    } catch (e) {
+      const code = /** @type {any} */ (e).code;
+      throw Object.assign(new Error(code), { code: code === 'CONVERT_FAILED' ? 'AUDIO_CONVERT_FAILED' : code === 'CONVERT_TOO_LONG' ? 'AUDIO_CONVERT_TOO_LONG' : code === 'CONVERT_NO_MEMORY' ? 'AUDIO_CONVERT_NO_MEMORY' : code === 'ABORTED' ? 'IMPORT_ABORTED' : code });
+    }
+  }
+  /** 足りない音の選び直し: 大きさが合わないときは、取り込んだときと同じ変換をしてから照合する。 @param {any} w @param {File} file @returns {Promise<File>} */
+  async function forRelink(w, file) {
+    if (w.missing.some((/** @type {any} */ m) => m.audio && m.sizeBytes === file.size)) return file;
+    const ctl = page.importCtl = new AbortController();
+    redraw();
+    try { return await usableAudio(file, ctl.signal); } catch (_) { return file; } finally { page.importCtl = null; }
+  }
   /** そのまま使えるかを確かめる。使えなくても、変換すれば使える見込みがあれば、聞いてから変換する。 @param {File} file @param {AbortSignal} signal @returns {Promise<File>} */
   async function usableVideo(file, signal) {
     try { await checkBeforeImport(file, { inspect, signal }); return file; } catch (e) {
@@ -69,7 +89,7 @@ export function createImporting(page, { $, setText, redraw, refreshList, mediaSt
       if (kind === 'image') file = await toStillFile(file); // WebP・GIF・HEIC は、PNG・JPEG に作り直してから
       if (kind === 'video') file = await toSdrVideoFile(file, { signal: ctl.signal, onProgress: r => { $('importBar').value = r; setText($('importText'), 'HDR の動画を、ふつうの明るさに作り直しています… ' + Math.round(r * 100) + '%'); } });
       let mime = file.type;
-      if (kind === 'audio') mime = audioMime((await inspectAudio(file)).stream.codec);
+      if (kind === 'audio') { file = await usableAudio(file, ctl.signal); mime = audioMime((await inspectAudio(file)).stream.codec); }
       else if (kind === 'image') mime = (await analyzeImage(file)).mimeType; // 中身で見分けた種類
       else file = await usableVideo(file, ctl.signal);
       const { entry: added } = await mediaStore.importFile(file, {
@@ -95,6 +115,7 @@ export function createImporting(page, { $, setText, redraw, refreshList, mediaSt
     const w = page.waiting;
     if (!w) return;
     if (kind === 'image') { try { file = await toStillFile(file); } catch (e) { const t = messageFor(importCodeOf(e)); setText($('importText'), t); setText($('openStatus'), t); return; } }
+    if (kind === 'audio') file = await forRelink(w, file);
     const same = w.missing.filter(m => missingKind(m) === kind && m.sizeBytes === file.size);
     if (!same.length) { const t = wrongText('WRONG_SIZE', kind); setText($('importText'), t); setText($('openStatus'), t); return; }
     const got = await importMedia(file, kind);
@@ -127,8 +148,8 @@ export function createImporting(page, { $, setText, redraw, refreshList, mediaSt
       const t0 = performance.now();
       /** @type {string|null} */ let code = null;
       try {
-        const mime = audioMime((await inspectAudio(file)).stream.codec);
-        const { entry: added } = await mediaStore.importFile(file, { signal: o.signal, mime, name: file.name });
+        const usable = await usableAudio(file, o.signal), mime = audioMime((await inspectAudio(usable)).stream.codec);
+        const { entry: added } = await mediaStore.importFile(usable, { signal: o.signal, mime, name: file.name });
         const r = await dropDuplicate(mediaStore, added);
         got.push({ file, entry: r.entry, fresh: !r.duplicate });
       } catch (e) { code = importCodeOf(e); }
@@ -146,8 +167,9 @@ export function createImporting(page, { $, setText, redraw, refreshList, mediaSt
     if (!w) return;
     if (files.length === 1) { await relink(files[0], 'audio'); return; }
     let found = 0, other = 0;
-    for (const [i, file] of files.entries()) {
+    for (let [i, file] of files.entries()) {
       setText($('importText'), '音を選び直しています… ' + (i + 1) + ' / ' + files.length);
+      file = await forRelink(w, file);
       const same = w.missing.filter(m => missingKind(m) === 'audio' && m.sizeBytes === file.size);
       if (!same.length) { other++; continue; }
       const got = await importMedia(file, 'audio');

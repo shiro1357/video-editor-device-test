@@ -56,7 +56,7 @@ export function materialItems(project) {
 /** ドライブに置くときの名前。拡張子は、中身の種類に合わせる（変換した動画は、元の名前の拡張子と違うことがある）。 @param {string} name @param {string} mime */
 export function driveName(name, mime) {
   const ext = /** @type {any} */ (EXT)[mime] || '';
-  return ext ? name.replace(/\.(mp4|m4v|mov|webm|mkv|mp3|m4a|aac|wav|jpe?g|png|gif|webp|heic|heif)$/i, '') + ext : name;
+  return ext ? name.replace(/\.(mp4|m4v|mov|webm|mkv|mp3|m4a|aac|wav|flac|ogg|oga|opus|aiff?|caf|wma|amr|ac3|mka|jpe?g|png|gif|webp|heic|heif)$/i, '') + ext : name;
 }
 
 /**

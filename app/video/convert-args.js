@@ -18,6 +18,19 @@ export const convertArgs = (input, output) => ['-i', input, '-map', '0:v:0', '-m
   '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-maxrate', '10M', '-bufsize', '20M', '-bf', '0',
   '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-ar', '48000', '-movflags', '+faststart', output];
 
+/** そのままでは使えない音のうち、WAV に変換すれば使える見込みのある、断る理由。 */
+export const CONVERTIBLE_AUDIO_CODES = Object.freeze(new Set(['AUDIO_FILE_UNSUPPORTED', 'AUDIO_FILE_HAS_VIDEO', 'AUDIO_FILE_DECODE_UNSUPPORTED', 'AUDIO_FILE_CHANNELS']));
+/** 変換できる音の長さの上限（実験的な初期値）。WAV は 30 分で約 350 MB になる。 */
+export const CONVERT_MAX_AUDIO_SECONDS = 1800;
+
+/**
+ * 音だけを WAV（16 ビット・モノラルかステレオ・44.1 か 48 kHz）にする。映像・曲の情報は入れない。
+ * 同じファイルからは、いつも同じ中身になる（足りない素材の選び直しで、元のファイルから作り直して照合するため）。
+ * @param {string} input @param {string} output @returns {string[]}
+ */
+export const audioArgs = (input, output) => ['-i', input, '-map', '0:a:0', '-vn', '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:a', '+bitexact',
+  '-af', 'aformat=sample_rates=48000|44100:channel_layouts=stereo|mono', '-c:a', 'pcm_s16le', '-t', String(CONVERT_MAX_AUDIO_SECONDS + 1), output];
+
 /** ffmpeg の記録の「00:01:02.50」→ 秒。 @param {string} line @param {'Duration: '|'time='} key @returns {number|null} */
 export function logSeconds(line, key) {
   const m = new RegExp(key + '(\\d+):(\\d\\d):(\\d\\d(?:\\.\\d+)?)').exec(line);

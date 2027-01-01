@@ -40,7 +40,7 @@ export function dropKind(f) {
   const major = String(f.type || '').split('/')[0];
   if (major === 'video' || major === 'audio' || major === 'image') return major;
   const ext = (/\.([^.]+)$/.exec(f.name || '') || ['', ''])[1].toLowerCase();
-  return ['mp4', 'mov', 'm4v', 'mkv', 'webm'].includes(ext) ? 'video' : ['mp3', 'm4a', 'wav', 'aac'].includes(ext) ? 'audio' : ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'heif'].includes(ext) ? 'image' : null;
+  return ['mp4', 'mov', 'm4v', 'mkv', 'webm'].includes(ext) ? 'video' : ['mp3', 'm4a', 'wav', 'aac', 'flac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'caf', 'wma', 'amr', 'ac3', 'mka'].includes(ext) ? 'audio' : ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'heif'].includes(ext) ? 'image' : null;
 }
 
 /**
