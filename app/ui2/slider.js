@@ -68,7 +68,7 @@ export function createSlider(doc, o) {
   const near = (/** @type {number} */ d) => snap(current() + d * step);
 
   // ---- 表示 ----
-  const paint = (/** @type {number} */ px) => { ticks.style.backgroundPosition = 'calc(50% + ' + (px % TICK_PX).toFixed(2) + 'px) 0'; };
+  const paint = (/** @type {number} */ px) => { ticks.style.backgroundPosition = 'calc(50% + ' + (-px % TICK_PX).toFixed(2) + 'px) 0'; };
   /** 目盛りと読み上げを、値にそろえる。 @param {number} v */
   function follow(v) {
     const at = clamp(v);
