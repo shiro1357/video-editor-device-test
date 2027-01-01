@@ -1,6 +1,7 @@
 // 目盛りダイヤル（VS-97）の指の動き: 1 目盛りごとの引っかかり、離したあとの慣性、最後に目盛りへ合う動き。
 // 承認した見本（Edit.dc.html）の ruler()・detent()・undetent() と同じ式・同じ数。どの数も「実験的な初期値」。
 // ここは値の意味を知らない。1 目盛りの値を 1 とした数（unit）と画素（px）だけを扱い、値にするのは slider.js。
+// 向き: 指を左へ動かすと増え、右へ動かすと減る（ユーザーの指示。目盛りの絵は指について動く）。px は増える向きが正。
 
 /** 指の向きを決めるまでの距離（画素） */
 const SLOP_PX = 6;
@@ -116,15 +117,15 @@ export function createDialMotion(el, o) {
     const h = finger.history;
     h.push([e.timeStamp, e.clientX]);
     while (h.length > 2 && e.timeStamp - h[0][0] > HISTORY_MS) h.shift();
-    if (e.clientX !== finger.x || run?.moved) show(detent(finger.raw + (e.clientX - finger.x) / finger.zoom));
+    if (e.clientX !== finger.x || run?.moved) show(detent(finger.raw - (e.clientX - finger.x) / finger.zoom));
   });
   el.addEventListener('pointerup', (/** @type {any} */ e) => {
     if (!finger || !run || e.pointerId !== finger.id) return;
     const { history, zoom, x, raw: start } = finger, a = history[0], b = history[history.length - 1], r = run;
     finger = null;
     if (!r.moved) { finish(); return; }
-    let raw = start + (b[1] - x) / zoom, last = win.performance.now();
-    let speed = e.timeStamp - b[0] > 80 ? 0 : 0.6 * (b[1] - a[1]) / zoom / Math.max(16, b[0] - a[0]);
+    let raw = start - (b[1] - x) / zoom, last = win.performance.now();
+    let speed = e.timeStamp - b[0] > 80 ? 0 : -0.6 * (b[1] - a[1]) / zoom / Math.max(16, b[0] - a[0]);
     if (Math.abs(speed) <= FLICK) { settle(); return; }
     const step = (/** @type {number} */ t) => {
       if (!alive()) return;
