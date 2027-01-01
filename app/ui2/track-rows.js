@@ -1,8 +1,8 @@
 // 段の並びと、吸い付きの計算（VS-75・VS-88）。純粋な関数（DOM に触らない）。
 import { laneMap } from '../project/lanes.js';
 
-/** 画面で、この距離以内なら吸い付く（承認した見本の値）。 */
-export const SNAP_PX = 12;
+/** 画面で、この距離以内なら吸い付く。見本の値は 12px。利用者の「もっと強く」で 20px にした（値は実験的な初期値）。 */
+export const SNAP_PX = 20;
 /**
  * 動かしている端（edges。コマの位置）を delta コマ動かした所が、targets のどれかの SNAP_PX 以内なら、そこに合うコマ数。無ければ null。いちばん近いものを選ぶ。
  * @param {readonly number[]} edges @param {readonly number[]} targets @param {number} delta 指の移動（コマ。小数） @param {number} pxPerFrame
