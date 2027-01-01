@@ -213,6 +213,10 @@ export function createDriveMediaPanel(o) {
     const recorded = new Set(settings.sentMedia());
     const unsent = items.filter(i => !confirmed.has(i.key) && !recorded.has(i.key)), unsure = items.filter(i => !confirmed.has(i.key) && recorded.has(i.key));
     const fonts = !!o.getProject()?.fonts?.length;
+    // 画面の上のボタンと状態のカード（ui2/drive-card.js）が読む数。同じ値は書かない
+    const facts = { total: items.length, unsent: nas ? 0 : unsent.length, unsentBytes: unsent.reduce((s, i) => s + i.size, 0), unsure: unsure.length, sending: sending ? '1' : '' };
+    const data = $('driveMedia').dataset;
+    for (const [k, v] of Object.entries(facts)) if (data[k] !== String(v)) data[k] = String(v);
     text('driveMediaReady', readyText({ total: items.length, unsent: unsent.length, unsure: unsure.length, failed: checkFailed, fonts, ipad }));
 
     if (nas) { /* 保存先が NAS の編集の素材は、ドライブに送らない */ }

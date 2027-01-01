@@ -34,7 +34,7 @@ body { touch-action: manipulation; }
 .ui2-space { flex: 1 1 0; }
 .ui2 .ui2-top .ui2-drive { font-size: 13px; }
 .ui2-drive[data-state="saved"] { color: var(--ac); }
-.ui2-drive[data-state="login"], .ui2-drive[data-state="conflict"], .ui2-drive[data-state="failed"], .ui2-drive[data-state="local-failed"] { border-color: var(--kf); color: var(--kf); }
+.ui2-drive[data-state="materials"], .ui2-drive[data-state="login"], .ui2-drive[data-state="conflict"], .ui2-drive[data-state="failed"], .ui2-drive[data-state="local-failed"] { border-color: var(--kf); color: var(--kf); }
 .ui2 .ui2-top .ui2-alerts-open { border-color: var(--kf); color: var(--kf); }
 .ui2-offscreen { position: absolute; left: -9999px; top: 0; width: 1px; height: 1px; overflow: hidden; }
 

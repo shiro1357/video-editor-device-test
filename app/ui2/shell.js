@@ -75,11 +75,13 @@ $('ui2AlertsClose').addEventListener('click', () => { alertsClosed = true; drawA
 
 // ---- ドライブの保存状態 ----
 function drawDrive() {
-  const s = driveState({ cloudShown: !$('cloudStatus').hidden, cloudText: $('cloudStatus').textContent, saveText: $('saveStatus').textContent, saveBad: $('saveStatus').classList.contains('bad') });
+  const s = driveState({ cloudShown: !$('cloudStatus').hidden, cloudText: $('cloudStatus').textContent, saveText: $('saveStatus').textContent, saveBad: $('saveStatus').classList.contains('bad'),
+    unsent: Number($('driveMedia').dataset.unsent) || 0, sending: $('driveMedia').dataset.sending === '1' });
   setText($('ui2Drive'), s.label);
   $('ui2Drive').dataset.state = s.state;
 }
 for (const id of ['cloudStatus', 'saveStatus']) new MutationObserver(drawDrive).observe($(id), { attributes: true, childList: true, characterData: true, subtree: true });
+new MutationObserver(drawDrive).observe($('driveMedia'), { attributes: true, attributeFilter: ['data-unsent', 'data-sending'] });
 drawDrive();
 $('ui2Drive').addEventListener('click', () => {
   const state = $('ui2Drive').dataset.state;
