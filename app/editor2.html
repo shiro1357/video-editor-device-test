@@ -349,11 +349,11 @@
   <p id="resourceText" class="muted"></p>
   <details class="ui2-help"><summary>記録に入るもの</summary><p class="muted">記録には、操作の種類と回数・できなかった理由・文字と BGM と画像の数・時間・写真を絵にする時間・再生の記録（音の準備の時間・鳴らせなかった量・音の大きさの最大・音の出口を作り直した回数と理由など）・直前に開いていたこのページの再生 20 回分の数字と操作の回数（この端末に控えたもの）・保存と取り込みの回数と時間・動画の書き出しの結果・Google ドライブの使い方（回数・結果・時間）・片付け後の資源だけが入ります（ファイル名・動画と音の中身・編集データ・クリップの位置・入れた文字の文・ログインの許可・クライアント ID は入りません）。</p></details>
 </section>
-<input type="file" id="mediaInput" class="picker" multiple accept="video/*,image/*,audio/*,.mp4,.mov,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.mp3,.m4a,.wav" tabindex="-1" aria-hidden="true">
+<input type="file" id="mediaInput" class="picker" multiple accept="video/*,image/*,audio/*,.mp4,.mov,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.mp3,.m4a,.wav,.aac,.flac,.ogg,.oga,.opus,.aif,.aiff,.caf,.wma,.amr,.ac3,.mka" tabindex="-1" aria-hidden="true">
 <input type="file" id="videoInput" class="picker" accept="video/mp4,video/quicktime,video/*,.mp4,.mov" tabindex="-1" aria-hidden="true">
 <input type="file" id="relinkInput" class="picker" accept="video/mp4,video/quicktime,video/*,.mp4,.mov" tabindex="-1" aria-hidden="true">
-<input type="file" id="bgmInput" class="picker" accept="audio/*,.mp3,.m4a,.wav" tabindex="-1" aria-hidden="true">
-<input type="file" id="relinkAudioInput" class="picker" accept="audio/*,.mp3,.m4a,.wav" tabindex="-1" aria-hidden="true">
+<input type="file" id="bgmInput" class="picker" accept="audio/*,video/*,.mp3,.m4a,.wav,.aac,.flac,.ogg,.oga,.opus,.aif,.aiff,.caf,.wma,.amr,.ac3,.mka,.mp4,.mov,.webm" tabindex="-1" aria-hidden="true">
+<input type="file" id="relinkAudioInput" class="picker" accept="audio/*,video/*,.mp3,.m4a,.wav,.aac,.flac,.ogg,.oga,.opus,.aif,.aiff,.caf,.wma,.amr,.ac3,.mka,.mp4,.mov,.webm" tabindex="-1" aria-hidden="true">
 <input type="file" id="imageInput" class="picker" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif" tabindex="-1" aria-hidden="true">
 <input type="file" id="photoInput" class="picker" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif" tabindex="-1" aria-hidden="true">
 <input type="file" id="relinkImageInput" class="picker" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif" tabindex="-1" aria-hidden="true">
@@ -573,7 +573,7 @@
         <p class="text-help">声の帯で、端をつまむと長さ、真ん中をつかむと位置が変わります。文字は自動では動きません。</p>
       </div>
     </div>
-    <input type="file" id="voiceInput" class="picker" accept="audio/*,.mp3,.m4a,.wav,.txt,text/plain" multiple tabindex="-1" aria-hidden="true">
+    <input type="file" id="voiceInput" class="picker" accept="audio/*,video/*,.mp3,.m4a,.wav,.aac,.flac,.ogg,.oga,.opus,.aif,.aiff,.caf,.wma,.amr,.ac3,.mka,.mp4,.mov,.webm,.txt,text/plain" multiple tabindex="-1" aria-hidden="true">
   </div>
     </div>
     <div class="ui2-tools" role="toolbar" aria-label="タイムラインの操作">
