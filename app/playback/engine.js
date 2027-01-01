@@ -670,7 +670,7 @@ export function createPlaybackEngine(o) {
     setTextPreview: tracks => !destroyed && !!video && repaintSafely(() => /** @type {any} */ (video).setTextPreview(tracks)),
     /** 文字の形を読み終わったときなどに、今の絵の上に描き直す。 @returns {boolean} */
     repaint: () => !destroyed && !!video && repaintSafely(() => /** @type {any} */ (video).repaint()),
-    /** 重ねた写真の見本を出す（null で元に戻す）。差し替えで消える。 @param {{clipId: string, transform: any}|null} preview */
+    /** 重ねた写真（transform）か、場面・重ねた物の位置と大きさ（override）の見本を出す（null で元に戻す）。差し替えで消える。 @param {{clipId: string, transform?: any, override?: any}|null} preview */
     setOverlayPreview: preview => !destroyed && !!video && repaintSafely(() => /** @type {any} */ (video).setOverlayPreview(preview)),
     getPlaylist: () => playlist,
     /** 作っておいた映像を渡す（null で外す）。持ち主はこの engine になり、替えるとき・destroy で閉じる。 @param {import('../prerender/player.js').Part|null} part */

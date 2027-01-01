@@ -1,0 +1,7 @@
+/* プレビューの上の、選んでいる素材の枠（transform-box.js）。大きさ・色は実験的な初期値。角の当たりは 44px。 */
+.screen-box.tb-on { touch-action: none; }
+.tb-box { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; overflow: hidden; pointer-events: none; }
+.tb-outline { fill: transparent; stroke: #3b9bf5; stroke-width: 2; pointer-events: all; cursor: move; touch-action: none; }
+.tb-handle { pointer-events: all; cursor: nwse-resize; touch-action: none; }
+.tb-hit { fill: transparent; }
+.tb-dot { fill: #fff; stroke: #3b9bf5; stroke-width: 3; }

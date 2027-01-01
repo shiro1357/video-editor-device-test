@@ -89,7 +89,7 @@ function keyRow(property, label) {
     setUi({ property, clipId: t.clip.id, timeUs: p.timeUs }); // 移った先の点を選ぶ（カーブの欄と、下の道具が、その点を見る）
     jumpTo(frameOfPoint(t.clip, p.timeUs));
   };
-  const prev = button('kfPrev-' + property, '◀', 'の前の点へ', go(-1)), key = button('kfKey-' + property, '◇＋', 'の点を打つ・消す', () => send(t => { setUi({ property, clipId: null, timeUs: null }); return toggleCommand(t.clip, property); })), next = button('kfNext-' + property, '▶', 'の次の点へ', go(1));
+  const prev = button('kfPrev-' + property, '◀', 'の前の点へ', go(-1)), key = button('kfKey-' + property, '◇＋', 'の点を打つ・消す', () => send(t => { setUi({ property, clipId: null, timeUs: null, tools: true }); return toggleCommand(t.clip, property); })), next = button('kfNext-' + property, '▶', 'の次の点へ', go(1));
   key.className = 'kf-dia';
   row.append(prev, key, next);
   keyRows[property] = { row, prev, key, next };
