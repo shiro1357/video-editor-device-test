@@ -19,6 +19,7 @@ export function cardModel(i) {
   const simple = (/** @type {string} */ head, /** @type {Dot} */ dot, /** @type {string} */ value) =>
     ({ head, rows: /** @type {[Dot, string, string][]} */ ([local, [dot, 'ドライブ', value]]), nodes: [1], flowEdit: false, flowMedia: false, marks: /** @type {number[]} */ ([]), canSend: false });
   if (kind === null || kind === 'no-id') return simple(i.saveText.startsWith('保存しました') ? 'この端末だけに保存しています' : 'ドライブはまだ使っていません', 'none', '使っていない');
+  if (kind === 'paused') return simple('このプロジェクトは同期オフです', 'none', '使っていない');
   if (kind === 'nas') return simple('保存先は NAS です（準備中）', 'none', '使っていない');
   if (kind === 'offline') return simple('ネットにつながっていません', 'wait', '送れない');
   if (kind === 'login') return simple('ログインすると、ドライブに保存します', 'wait', '未ログイン');

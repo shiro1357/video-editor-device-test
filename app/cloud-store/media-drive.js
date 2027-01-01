@@ -216,14 +216,14 @@ export function createDriveMedia(o) {
     list: (i = {}) => safely(async () => { const r = await readMedia(null, i.signal); return { status: 'ok', entries: r.files, complete: r.complete }; }),
 
     /** 同じ中身（大きさと指紋）のファイルがあるか。 @param {{sha256: string, size: number, signal?: AbortSignal}} i */
-    /** このアプリの素材を、ごみ箱へ移す。素材でないもの（編集データ・ほかのファイル）は、断る。 @param {{id: string, signal?: AbortSignal}} i */
+    /** このアプリの素材（置いた設定・フォントも）を、ごみ箱へ移す。素材でないもの（編集データ・ほかのファイル）は、断る。 @param {{id: string, signal?: AbortSignal}} i */
     trash: i => safely(async () => {
       const { id, signal } = i;
       if (!idOk(id)) return { status: 'invalid-input' };
       const info = await retrying(() => json(M.getMedia(id), signal), signal);
       if (info.trashed === true) return { status: 'ok' };
       const m = info.id === id ? M.mediaOf(info) : null;
-      if (!m || !['video', 'bgm', 'photo', 'export'].includes(String(m.kind))) return { status: 'not-ours' };
+      if (!m || !MEDIA_KINDS.includes(String(m.kind))) return { status: 'not-ours' };
       const done = await json(M.trashMedia(id), signal);
       return { status: done.trashed === true ? 'ok' : 'bad-response' };
     }),

@@ -169,10 +169,14 @@ function start() {
     return { b, id: d.id };
   });
   const destNote = make('p', 'muted'); destNote.id = 'pjDestNote';
-  note.after(destHead, destRow, destNote);
+  // ドライブに自動で同期（プロジェクトごと・端末ごと。新規の間は出さない）
+  const syncBox = make('input'); syncBox.type = 'checkbox'; syncBox.id = 'pjAutoSync';
+  const syncRow = make('label', 'toggle'); syncRow.id = 'pjAutoSyncRow'; syncRow.append(syncBox, make('span', '', 'ドライブに自動で同期（この端末の設定）'));
+  syncBox.addEventListener('change', () => { const s = editing(); if (s) void cloud().setAutoSync(s.project.projectId, syncBox.checked).then(() => { drawn = ''; }); drawn = ''; });
+  note.after(destHead, destRow, destNote, syncRow);
   // 新規の間は、一覧の右の欄に出す（見本の HomeNew）。比率の形の見本を上に付ける
   const preview = make('div', 'pj-preview'), shape = make('div'); shape.id = 'pjShape'; preview.append(shape);
-  destNote.after(preview);
+  syncRow.after(preview);
   let customOpen = false;
 
   /** 1 本目の動画の大きさ（無ければ今の画面の大きさ） @param {any} s */
@@ -301,7 +305,8 @@ function start() {
     }
     preview.hidden = !home;
     const destination = next ? next.destination : cloud()?.destination();
-    const key = JSON.stringify([next, customOpen, colorOpen, !!s, home, destination]);
+    const autoSync = s && cloud()?.hasClientId() ? cloud().autoSync(s.project.projectId) : null;
+    const key = JSON.stringify([next, customOpen, colorOpen, !!s, home, destination, autoSync]);
     if (key === drawn && project === drawnProject) return;
     drawn = key; drawnProject = project;
     panel.hidden = !next && !s;
@@ -318,6 +323,8 @@ function start() {
     setText(note, next ? 'ここで決めてから、素材を選んで始めます。' : '変えても、置いてある文字・写真の位置と大きさは動きません。');
     for (const x of destButtons) press(x.b, x.id === destination);
     setText(destNote, DESTINATIONS.find(d => d.id === destination)?.ready === false ? 'NAS はまだ準備中です。この端末にだけ保存し、ドライブには送りません。' : 'ドライブに送るのは、「ドライブ」の欄で使い始めているときだけです。');
+    syncRow.hidden = !!next || autoSync === null || destination !== 'drive';
+    if (autoSync !== null) syncBox.checked = autoSync;
     asVideo.hidden = !next;
     actions.hidden = !next;
     nameBox.hidden = !next;

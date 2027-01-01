@@ -172,7 +172,7 @@ export function createDriveMediaPanel(o) {
   }
 
   function draw() {
-    const view = sync(), exporting = o.isExporting(), online = view.kind !== 'offline', nas = view.kind === 'nas';
+    const view = sync(), exporting = o.isExporting(), online = view.kind !== 'offline', nas = view.kind === 'nas' || view.kind === 'paused';
     if (nas && job && job.what === 'send') stop(''); // 保存先を NAS にした
     if (exporting && job) stop(job.auto ? '書き出しのため、止めました。終わったら、続きから送ります。' : '書き出しのため、止めました。終わったら、もう一度押してください。');
     const pid = idOfProject(), mode = pid ? settings.mediaMode(pid) : 'manual';
@@ -268,7 +268,11 @@ export function createDriveMediaPanel(o) {
 
   /** @param {string} [auto] 自動で始めたときの、プロジェクト。空ならボタンから */
   async function send(auto = '') {
-    if (job || status.working() || o.control.view().kind === 'nas') return;
+    if (job || status.working() || ['nas', 'paused'].includes(o.control.view().kind)) return;
+    // 別の端末でサイトから消した素材は、自動では送らない
+    const marks = o.control.homeParts?.()?.removed || null;
+    if (auto && marks) try { for (const key of (await marks.list()).keys()) if (key.startsWith('sha:')) for (const i of itemsOf()) if (i.key.replace(/^sha256:/, '').startsWith(key.slice(4) + ':')) settings.setRemovedMedia(i.key, true); } catch (_) { return; }
+    if (job || status.working()) return;
     // 自動は、始める時点でもう一度確かめる（待っている間に、手動にした・編集が替わった・書き出しを始めた）
     if (auto && (idOfProject() !== auto || settings.mediaMode(auto) !== 'auto' || halted.has(auto) || o.isExporting())) return;
     const removed = new Set(settings.removedMedia());
@@ -287,7 +291,7 @@ export function createDriveMediaPanel(o) {
         if (signal.aborted) return TEXT.cancelled;
         const entry = entries.find((/** @type {any} */ e) => sameMedia(item.fingerprint, e));
         if (!entry) { results.set(item.key, TEXT.missing); absent.add(item.key); missing++; continue; }
-        if (!auto) settings.setRemovedMedia(item.key, false); // 手で送り直した
+        if (!auto) { settings.setRemovedMedia(item.key, false); try { await marks?.clear('sha:' + item.fingerprint.sha256.toLowerCase().replace(/^sha256:/, '')); } catch (_) { /* 記録が残っても、送った物はドライブにある */ } } // 手で送り直した
         const stored = realName(entry.name) || item.name;
         const head = item.name + '（' + (n + 1) + ' / ' + items.length + '）';
         text('driveMediaStatus', head + ' を送っています…'); $('driveMediaBar').value = 0;

@@ -1,6 +1,6 @@
 // クラウド保存（VS-05）の、ブラウザーの部品とのつなぎ。編集画面で外部へ通信するのは、このファイルだけ（使い始めるまで呼ばれない）。
 // 宛先は app/cloud-store/constants.js の決まった 2 つ（ログインの部品・ドライブの API）。CSP（editor.html）と sw.js も同じ宛先だけを通す。
-import { createCloudSync, createDriveMedia, createDriveStorage, createGoogleAuth, md5, READ_SCOPE } from '../cloud-store/index.js';
+import { createCloudSync, createRemovedStore, createDriveMedia, createDriveStorage, createGoogleAuth, md5, READ_SCOPE } from '../cloud-store/index.js';
 import { appProfiles } from '../account/app-profiles.js';
 import { googleIdentity } from '../account/google-identity.js';
 import { createSha256 } from '../media-store/sha256-stream.js';
@@ -46,6 +46,7 @@ export function googleSwitchAuth(clientId, found) {
 export const googleParts = () => ({
   ...timers, md5, now: () => Date.now(), random: () => Math.random(), buildText: editFileText, createSync: createCloudSync,
   createAuth: (/** @type {string} */ clientId, /** @type {() => void} */ onChange) => createGoogleAuth({ clientId, loadScript, getOauth2: () => /** @type {any} */ (window).google?.accounts?.oauth2, now: () => Date.now(), ...timers, onChange, verify: admitGoogle }),
+  createRemoved: (/** @type {any} */ auth) => createRemovedStore({ auth, fetch: (url, init) => window.fetch(url, init), ...timers }),
   createStorage: (/** @type {any} */ auth) => createDriveStorage({ auth, fetch: (url, init) => window.fetch(url, init), now: () => Date.now(), newBoundary: () => 'edit-' + crypto.randomUUID(), checkDoc, ...timers })
 });
 

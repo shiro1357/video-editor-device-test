@@ -15,7 +15,8 @@ const THUMB = 'home-thumb:', W = 320, H = 180;
 const head = make('div', 'home-head');
 const back = button('homeBack', '編集に戻る');
 const drive = button('homeDrive', 'ドライブから開く');
-head.append(make('h1', 'home-title', 'プロジェクト'), back, $('openFileBtn'), drive, $('fileConfirm'));
+const manage = button('homeManage', 'ドライブの管理');
+head.append(make('h1', 'home-title', 'プロジェクト'), back, $('openFileBtn'), drive, manage, $('fileConfirm'));
 const side = make('aside', 'home-new');
 side.id = 'homeNew'; side.hidden = true; side.setAttribute('aria-label', '新規プロジェクト');
 below.append(head, side);
@@ -24,6 +25,11 @@ const newBtn = $('pjNewBtn');
 if (newBtn) head.append(newBtn);
 back.addEventListener('click', () => $('ui2DrawerClose').click());
 drive.addEventListener('click', () => /** @type {any} */ (document.querySelector('[data-open="drive"]') || $('ui2Drive')).click());
+
+manage.addEventListener('click', () => {
+  drive.click();
+  $('driveManager')?.scrollIntoView({ block: 'start' });
+});
 
 // ---- 絵 ----
 function capture() {

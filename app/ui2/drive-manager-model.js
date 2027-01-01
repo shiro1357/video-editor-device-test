@@ -1,0 +1,102 @@
+// ドライブの管理の一覧の中身（drive-manager.js）。ドライブにあるものと、この端末にしかないものを、種類ごとの行にする。DOM に触らない。
+export const CATEGORIES = Object.freeze([['edit', '編集'], ['video', '動画'], ['audio', '音'], ['image', '画像'], ['setting', '設定']]);
+const FROM_DRIVE = /** @type {Record<string, string>} */ ({ video: 'video', export: 'video', bgm: 'audio', photo: 'image', item: 'setting', font: 'setting', tachie: 'setting' });
+const ITEM_TEXT = /** @type {Record<string, string>} */ ({ preset: 'プリセット', curve: 'カーブ', clip: 'クリップ', font: 'フォント', tachie: '立ち絵' });
+export const hexOf = (/** @type {any} */ v) => String(v || '').toLowerCase().replace(/^sha256:/, '');
+const localCategory = (/** @type {any} */ e) => (String(e.mime).startsWith('audio/') ? 'audio' : String(e.mime).startsWith('image/') ? 'image' : 'video');
+/** 設定のファイル名「種類-名前.json」を、読める形に。 @param {any} f */
+const settingName = f => {
+  if (f.kind === 'font') return 'フォント: ' + f.name;
+  if (f.kind === 'tachie') return '立ち絵: ' + f.name;
+  const m = /^(preset|curve|clip)-(.*?)(\.json)?$/.exec(f.name);
+  return m ? ITEM_TEXT[m[1]] + ': ' + m[2] : f.name;
+};
+
+/**
+ * 行: {key, category, name, size(分からなければ null), date, where: 'both'|'drive'|'local', note, del(消せるドライブの中身。この端末だけの行は null)}
+ * @param {{edits: any[], media: any[], localEdits: any[], localMedia: any[], localSettings: {sha256: string, type: string, name: string}[]}} i
+ * edits: drive-storage の list。media: media-drive の list。localEdits: 編集の一覧。localMedia: 素材の保存庫。localSettings: この端末の設定・フォント。
+ */
+export function buildRows(i) {
+  /** @type {any[]} */ const rows = [];
+  const here = new Map(i.localEdits.filter(x => !x.unreadable).map(x => [x.projectId, x]));
+  /** @type {Map<string, any[]>} */ const projects = new Map();
+  const newest = (/** @type {any} */ a, /** @type {any} */ b) => String(b.modifiedAt).localeCompare(String(a.modifiedAt));
+  for (const f of [...i.edits].sort(newest)) {
+    const name = String(f.name).replace(/\.json$/, '');
+    if (f.copy) { rows.push({ key: 'copy:' + f.id, category: 'edit', name, size: f.bytes, date: f.modifiedAt, where: 'drive', note: '控え（写し）', del: { type: 'copy', ids: [f.id] } }); continue; }
+    projects.set(f.projectId, [...(projects.get(f.projectId) || []), f]);
+  }
+  for (const [pid, files] of projects) {
+    const local = here.get(pid);
+    rows.push({ key: 'edit:' + pid, category: 'edit', name: local?.name && local.name !== '編集' ? local.name : String(files[0].name).replace(/\.json$/, ''), size: files.reduce((s, f) => s + (f.bytes || 0), 0), date: files[0].modifiedAt,
+      where: local ? 'both' : 'drive', note: files.length > 1 ? files.length + ' ファイル' : '', del: { type: 'edit', projectId: pid, ids: files.map(f => f.id) } });
+  }
+  for (const [pid, x] of here) if (!projects.has(pid)) rows.push({ key: 'local-edit:' + pid, category: 'edit', name: x.name, size: null, date: x.savedAt, where: 'local', note: '', del: null });
+
+  const onDevice = new Set(i.localMedia.map(e => hexOf(e.sha256) + ':' + e.size));
+  const mySettings = new Set(i.localSettings.map(x => hexOf(x.sha256)));
+  /** @type {Map<string, any>} */ const drive = new Map();
+  for (const f of [...i.media].sort(newest)) {
+    const category = FROM_DRIVE[f.kind];
+    if (!category) continue;
+    const sha = hexOf(f.sha256), key = sha + ':' + f.size, old = drive.get(key);
+    if (old) { old.del.ids.push(f.id); continue; }
+    const setting = category === 'setting';
+    const row = { key: 'media:' + key, category, name: setting ? settingName(f) : f.name, size: f.size, date: f.modifiedAt, where: (setting ? mySettings.has(sha) : onDevice.has(key)) ? 'both' : 'drive',
+      note: f.kind === 'export' ? '書き出した動画' : '', del: { type: setting ? 'setting' : 'media', ids: [f.id], sha, size: f.size } };
+    drive.set(key, row); rows.push(row);
+  }
+  const inDrive = new Set([...drive.keys()].map(k => k.split(':')[0]));
+  const seen = new Set();
+  for (const e of i.localMedia) {
+    const key = hexOf(e.sha256) + ':' + e.size;
+    if (drive.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    rows.push({ key: 'local-media:' + key, category: localCategory(e), name: e.name || '名前のない素材', size: e.size, date: e.importedAt || null, where: 'local', note: '', del: null });
+  }
+  for (const x of i.localSettings) {
+    const sha = hexOf(x.sha256);
+    if (inDrive.has(sha)) continue;
+    rows.push({ key: 'local-setting:' + sha, category: 'setting', name: (ITEM_TEXT[x.type] || x.type) + ': ' + x.name, size: null, date: null, where: 'local', note: '', del: null });
+  }
+  return rows;
+}
+
+/** 種類ごとの件数と、ドライブで使っている大きさ。 @param {any[]} rows */
+export function summarize(rows) {
+  return CATEGORIES.map(([id, label]) => {
+    const mine = rows.filter(r => r.category === id), drive = mine.filter(r => r.where !== 'local');
+    return { id, label, count: drive.length, localOnly: mine.length - drive.length, bytes: drive.reduce((s, r) => s + (r.size || 0), 0) };
+  });
+}
+
+/**
+ * 選んだ行を、ドライブから消す（ごみ箱へ移す）。勝手に送り直されないように、先に記録を置く。写しの控えには記録を置かない。
+ * @param {{rows: any[], storage: any, media: any, removed: {add: (key: string) => Promise<void>, clear: (key: string) => Promise<void>},
+ *   onEdit: (projectId: string) => void, onMedia: (key: string) => void}} i
+ * @returns {Promise<{gone: number, failed: number, reason: string}>}
+ */
+export async function removeRows(i) {
+  let gone = 0, failed = 0, reason = '';
+  for (const row of i.rows) {
+    const del = row.del;
+    if (!del) continue;
+    const mark = del.type === 'edit' ? 'edit:' + del.projectId : del.type === 'copy' ? null : 'sha:' + del.sha;
+    let moved = 0, bad = '';
+    try {
+      if (mark) await i.removed.add(mark);
+      for (const id of del.ids) {
+        const r = await (del.type === 'edit' || del.type === 'copy' ? i.storage : i.media).trash({ id });
+        if (!['ok', 'trashed', 'not-found'].includes(r.status)) { bad = r.status; break; }
+        moved++;
+      }
+    } catch (_) { bad = 'error'; }
+    // 1 つも移せなければ、記録を戻す
+    if (bad && !moved && mark) { try { await i.removed.clear(mark); } catch (_) { /* 次に送り直すときに外れる */ } }
+    if (moved && del.type === 'edit') i.onEdit(del.projectId);
+    if (moved && del.type === 'media') i.onMedia(del.sha + ':' + del.size);
+    if (bad) { failed++; reason = bad; } else gone++;
+  }
+  return { gone, failed, reason };
+}

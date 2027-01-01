@@ -23,7 +23,7 @@ function dateText(iso) {
 }
 
 /** @param {any} page @param {any} deps 画面の道具（page.js の関数）と、保存・素材の係 */
-export function createLibraryPanel(page, { $, setText, say, redraw, exclusive, library, editStore, mediaStore, editing, newMaterials, timelineReady, openEditor, closeEditor, headUs, cloud, leaveCurrent, openSaved, beginOpening, endOpening, firstPicture, refreshSlots, showMissing, showColorNote }) {
+export function createLibraryPanel(page, { $, setText, say, redraw, exclusive, library, editStore, mediaStore, editing, newMaterials, timelineReady, openEditor, closeEditor, headUs, cloud, leaveCurrent, openSaved, beginOpening, endOpening, firstPicture, refreshSlots, showMissing, showColorNote, setAutoSync }) {
   /** 最後に読んだ一覧 @type {any[]} */ let items = [];
   /** 一覧を読んだときの、今の枠の saveToken @type {string|null} */ let listToken = null;
   /** 1 つ前の編集が、一覧の中身と分かれているときの名前（無ければ null） @type {string|null} */ let previousSplit = null;
@@ -120,6 +120,8 @@ export function createLibraryPanel(page, { $, setText, say, redraw, exclusive, l
     const name = document.createElement('strong'); name.className = 'library-name';
     name.textContent = item.unreadable ? '読めない編集' : item.name;
     head.append(name);
+    const syncable = !item.unreadable && cloud.hasClientId(), synced = syncable && cloud.autoSync(item.projectId);
+    if (syncable && !synced) { const b = document.createElement('span'); b.className = 'library-badge library-nosync'; b.textContent = '同期オフ'; head.append(b); }
     if (item.open && page.ed) { const b = document.createElement('span'); b.className = 'library-badge'; b.textContent = '開いています'; head.append(b); }
     const info = document.createElement('p'); info.className = 'library-info';
     // 長さ → 更新日時の順に、行を分けて出す（VS-71）
@@ -143,6 +145,13 @@ export function createLibraryPanel(page, { $, setText, say, redraw, exclusive, l
         actions.append(
           button('名前を変える', () => { renaming = { key: item.key, value: item.name }; armed = ''; render(); }, 'library-rename'),
           button('写し', run(() => duplicate(item)), 'library-dup'));
+        if (syncable) actions.append(button('ドライブに自動で同期: ' + (synced ? 'オン' : 'オフ'), () => {
+          armed = '';
+          const done = setAutoSync(item.projectId, !synced);
+          render();
+          void done.then(render);
+          status(synced ? 'このプロジェクトは、ドライブと同期しません（この端末だけの設定です）。' : 'このプロジェクトは、ドライブと自動で同期します。');
+        }, 'library-sync'));
       }
       const key = 'remove:' + item.key, sure = armed === key;
       const text = item.unreadable ? 'LIBRARY_REMOVE_UNREADABLE' : item.differs || forced.has(item.key) ? 'LIBRARY_REMOVE_SPLIT' : item.open && page.ed ? 'LIBRARY_REMOVE_OPEN' : 'LIBRARY_REMOVE_CONFIRM';

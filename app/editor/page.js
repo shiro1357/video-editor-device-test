@@ -34,6 +34,7 @@ import { clipIn, insertBefore } from './place.js';
 import { createDriveMediaPanel } from './drive-media-panel.js';
 import { createImportFrom } from '../ui2/import-from.js';
 import { createLibrarySyncPanel } from '../ui2/library-sync-panel.js';
+import { createDriveManager } from '../ui2/drive-manager.js';
 import { createExportLog } from './export-log.js';
 import { createExporting } from './exporting.js';
 import { createImageWiring } from './image-wiring.js';
@@ -82,7 +83,7 @@ const storageLog = createStorageLog(), exportLog = createExportLog();
 const exportStore = createExportStore({ navigator, newId });
 const stripVisuals = createStripVisuals({ document, getStorage: () => window.localStorage, togglePlace: $('below') });
 const cloudLog = createCloudLog(), connectivity = createConnectivity();
-const cloud = createCloudControl({ ...googleParts(), settings: createCloudSettings(() => window.localStorage), log: cloudLog, isOnline: () => connectivity.get() !== 'offline', onChange: () => { cloudPanel.draw(); driveMedia.draw(); librarySync.draw(); } });
+const cloud = createCloudControl({ ...googleParts(), settings: createCloudSettings(() => window.localStorage), log: cloudLog, isOnline: () => connectivity.get() !== 'offline', onChange: () => { cloudPanel.draw(); driveMedia.draw(); librarySync.draw(); driveManager?.draw(); } });
 const cloudPanel = createCloudPanel({ $, control: cloud, now: () => Date.now(), isBusy: () => page.busy || page.switching || page.exporting, hasEdit: () => hasEdit(), getProject: () => (page.ed ? page.ed.session.project : null), openId: () => (page.ed ? page.ed.session : null), seen: () => seenSlots(), claim: before => claim(before), open: (text, link, claimed) => openFromCloud(text, link, claimed) });
 
 const driveMedia = createDriveMediaPanel({ $, control: cloud, createMedia: googleMedia, mediaStore, backend: createOpfsBackend(), inspectAudio, newId, getProject: () => (page.ed ? page.ed.session.project : null), getWaiting: () => page.waiting, isBusy: () => page.busy, isExporting: () => page.exporting, run: fn => exclusive(fn), refreshList: () => refreshList() });
@@ -158,6 +159,7 @@ const page = {
   /** 新しい編集画面の右の欄: 音・速さ・見せ方の欄を、選んだ物に合わせて全部いっしょに出す（ボタンで 1 つずつ開くのは editor.html） */
   together: !!document.querySelector('[data-panels="together"]')
 };
+/** ドライブのデータの管理（ui2/drive-manager.js）。下で作る @type {any} */ let driveManager = null;
 /** 編集の一覧（library-panel.js）。下で作る @type {any} */ let libraryPanel = null;
 /** 閉じる直前の編集を、まだ枠へ戻せていない（空き不足など）。2: もう一度押すと捨てる、と知らせた */ let stuck = 0;
 /** ファイルを選びに行く前に確かめた、枠の様子 @type {any} */ let fileSeen = null;
@@ -508,7 +510,8 @@ const exportPanel = createExporting(page, { $, setText, say, refresh, refuse, ex
 
 // ---- 編集の一覧（library-panel.js、VS-38） ----
 const library = createEditLibrary({ backend: createIdbBackend(), newToken: newId, newId: () => 'project-' + newId(), otherScreen: () => editingElsewhere(navigator.locks, pageId), pickUp: () => pickUp() });
-libraryPanel = createLibraryPanel(page, { $, setText, say, redraw, exclusive, library, editStore, mediaStore, editing, newMaterials, timelineReady, openEditor, closeEditor, headUs, cloud, leaveCurrent, openSaved, beginOpening, endOpening, firstPicture, refreshSlots, showMissing, showColorNote: () => showColorNote() });
+libraryPanel = createLibraryPanel(page, { $, setText, say, redraw, exclusive, library, editStore, mediaStore, editing, newMaterials, timelineReady, openEditor, closeEditor, headUs, cloud, leaveCurrent, openSaved, beginOpening, endOpening, firstPicture, refreshSlots, showMissing, showColorNote: () => showColorNote(), setAutoSync: setAutoSyncNow });
+driveManager = createDriveManager({ control: cloud, createMedia: googleMedia, library, mediaStore, settings: createCloudSettings(() => window.localStorage), newId, isBusy: () => page.busy || page.exporting });
 
 // ---- つなぐ ----
 // ほかのボタンなどを押したら、入力中の文を先に入れる（iPad では、ボタンを押しても欄から抜けないことがある）
@@ -731,7 +734,12 @@ async function syncHomeNow() {
   await libraryPanel.reload();
   return r;
 }
-/** @type {any} */ (window).__editorCloud = { view: () => cloud.view(), login: () => cloud.login(), enable: () => cloud.enable(), disable: () => cloud.disable(), hasClientId: () => cloud.hasClientId(), syncHome: syncHomeNow, destination: () => cloud.destination(), setDestination: (/** @type {string} */ id) => cloud.setDestination(id), armNew: (/** @type {string|null} */ id) => cloud.armNew(id) }; // 保存先の欄（ui2/project-panel.js）
+/** 「ドライブに自動で同期」の切り替え。オンにしたら、すぐにそろえる（開いていない編集も送る）。 @param {string} id @param {boolean} on */
+async function setAutoSyncNow(id, on) {
+  await cloud.setAutoSync(id, on);
+  if (on) await syncHomeNow().catch(() => {});
+}
+/** @type {any} */ (window).__editorCloud = { view: () => cloud.view(), login: () => cloud.login(), enable: () => cloud.enable(), disable: () => cloud.disable(), hasClientId: () => cloud.hasClientId(), syncHome: syncHomeNow, destination: () => cloud.destination(), setDestination: (/** @type {string} */ id) => cloud.setDestination(id), armNew: (/** @type {string|null} */ id) => cloud.armNew(id), autoSync: (/** @type {string} */ id) => cloud.autoSync(id), setAutoSync: setAutoSyncNow }; // 保存先の欄（ui2/project-panel.js）
 cloud.start(); // 使っている端末だけ、ログインの部品を読む（窓は開かない）
 // 再読み込み・別のページへの移動: pagehide では書き終わる前にページが消えることがあるので、その手前でも書き始める（確認の画面は出さない）。
 // それでも間に合わなかった分は、saveNow が残した控えから、次に開いたときに拾う（VS-14。下の pickUpLastEdit）

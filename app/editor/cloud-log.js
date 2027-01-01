@@ -7,8 +7,8 @@ export const CHOICES = Object.freeze(['keep-mine', 'open-cloud', 'keep-both']);
 export const RESULTS = Object.freeze(['ok', 'saved', 'saved-unverified', 'overwrote-other', 'earlier-landed', 'not-written', 'unknown', 'conflict', 'login-required', 'not-found', 'rate-limit', 'server',
   'storage-full', 'forbidden', 'rejected', 'timeout', 'network', 'bad-response', 'not-ours', 'unsupported', 'too-large', 'invalid-input', 'invalid', 'version-unknown', 'list-incomplete', 'error',
   'not-ready', 'config-error', 'popup-closed', 'popup-failed', 'denied', 'scope-missing', 'cancelled', 'script-failed',
-  'late-write-landed', 'no-conflict', 'busy', 'choose-entry', 'nothing-to-send', 'backup-failed', 'stopped', 'local-unsaved']);
-const KINDS = /** @type {const} */ (['script', 'login', 'send', 'confirm', 'list', 'load']);
+  'late-write-landed', 'no-conflict', 'busy', 'choose-entry', 'nothing-to-send', 'backup-failed', 'stopped', 'local-unsaved', 'trashed', 'removed']);
+const KINDS = /** @type {const} */ (['script', 'login', 'send', 'confirm', 'list', 'load', 'trash']);
 
 export function createCloudLog() {
   /** @type {Record<string, {results: Record<string, number>, ms: number[]}>} */
@@ -32,5 +32,5 @@ export function createCloudLog() {
 export function withLog(storage, log, now) {
   const wrap = (/** @type {string} */ name, /** @type {(i: any) => any} */ kindOf) => async (/** @type {any} */ i) => { const t0 = now(), r = await storage[name](i); log.op(kindOf(i), r.status, now() - t0); return r; };
   const write = (/** @type {any} */ i) => (i.confirmOnly ? 'confirm' : 'send');
-  return { list: wrap('list', () => 'list'), load: wrap('load', () => 'load'), create: wrap('create', write), overwrite: wrap('overwrite', write) };
+  return { list: wrap('list', () => 'list'), load: wrap('load', () => 'load'), create: wrap('create', write), overwrite: wrap('overwrite', write), trash: wrap('trash', () => 'trash') };
 }

@@ -26,12 +26,12 @@ const NET = new Set(['network', 'timeout']);
 /**
  * @typedef {{projectId: string, project: any, savedAtMs: number, timelineUs: number, local: 'saved'|'saving'|'failed'|'conflict', how: string, name: string, fallback: string,
  *   handed: any, sync: any, muted: boolean, seen: string[], on: any, fresh: any, old: boolean, newer: boolean, stamps: Map<string, {savedAtMs: number, timelineUs: number, hash: string}>, conflicted: boolean}} Edit
- * @typedef {'off'|'no-id'|'logging-in'|'offline'|'preparing'|'script-failed'|'login'|'ready'|'held'|'local-saving'|'local-failed'|'conflict'|'waiting'|'sending'|'sent'|'saved'|'failed'|'unknown'|'nas'} CloudKind
+ * @typedef {'off'|'no-id'|'logging-in'|'offline'|'preparing'|'script-failed'|'login'|'ready'|'held'|'local-saving'|'local-failed'|'conflict'|'waiting'|'sending'|'sent'|'saved'|'failed'|'unknown'|'nas'|'paused'} CloudKind
  * @typedef {{kind: CloudKind, unsent: boolean, reason: string|null, sentAt: number|null, verified: boolean, conflict: any, canList: boolean, granted: boolean, loginResult: string|null, left: boolean, linkId: string|null, projectId: string|null, localSaved: boolean, newer: boolean, enabled: boolean, canLogin: boolean}} CloudView
  */
 
 /**
- * @param {{settings: any, log: any, createAuth: (clientId: string, onChange: () => void) => import('../cloud-store/google-auth.js').AuthProvider, createStorage: (auth: any) => any, createSync: (o: any) => any,
+ * @param {{settings: any, log: any, createAuth: (clientId: string, onChange: () => void) => import('../cloud-store/google-auth.js').AuthProvider, createStorage: (auth: any) => any, createRemoved?: (auth: any) => any, createSync: (o: any) => any,
  *   buildText: (project: any, savedAtMs: number, timelineUs: number) => string|null, md5: (s: string) => string, isOnline: () => boolean,
  *   now: () => number, setTimeout: (f: () => void, ms: number) => any, clearTimeout: (t: any) => void, random: () => number, onChange: () => void, delayMs?: number}} o
  */
@@ -39,6 +39,7 @@ export function createCloudControl(o) {
   let enabled = o.settings.enabled(), online = o.isOnline(), holding = false;
   /** @type {any} */ let auth = null;
   /** @type {any} */ let storage = null;
+  /** サイトから消した記録（cloud-store/removed.js） @type {any} */ let removed = null;
   /** ログインの部品 @type {'none'|'preparing'|'ready'|'failed'} */ let script = 'none';
   /** @type {object|null} */ let login = null;
   /** @type {string|null} */ let loginResult = null;
@@ -50,7 +51,7 @@ export function createCloudControl(o) {
   const canGo = () => online && !holding;
   const hasGrant = () => !!auth && auth.hasGrant();
   /** この編集をドライブに送るか（保存先が NAS なら、どこにも送らない）。 @param {Edit} e */
-  const toDrive = e => o.settings.destination(e.projectId) === 'drive';
+  const toDrive = e => o.settings.destination(e.projectId) === 'drive' && o.settings.autoSync(e.projectId);
   /** 次に新しく始める編集の保存先 @type {string|null} */ let armed = null;
 
   // ---- 端末の控え ----
@@ -101,6 +102,24 @@ export function createCloudControl(o) {
   /** @param {any} n */
   function takeNotice(n) { if (n && (n.copies || n.missing || n.gone)) { o.settings.addNotice(n); o.log.notice(n); return true; } return false; }
 
+  /** 新しいファイルを作る前に、サイトから消した記録を確かめる。消してあれば作らない（'removed'）。オンにし直した分は、記録を外して作る。 @param {any} base */
+  function guarded(base) {
+    const marks = removed;
+    if (!marks) return base;
+    return { ...base, create: async (/** @type {any} */ i) => {
+      if (!i.confirmOnly && !i.copyOf) {
+        const key = 'edit:' + i.projectId;
+        try {
+          if (o.settings.reviving(i.projectId)) await marks.clear(key);
+          else if ((await marks.list()).has(key)) return { status: 'removed' };
+        } catch (_) { return { status: 'network' }; }
+      }
+      const r = await base.create(i);
+      if (o.settings.reviving(i.projectId) && r.status === 'saved') o.settings.setAutoSync(i.projectId, 'on');
+      return r;
+    } };
+  }
+
   // ---- 同期の係 ----
   /** @param {Edit} e */
   function connect(e) {
@@ -110,7 +129,7 @@ export function createCloudControl(o) {
     if (!auth) return;
     const link = e.on = linkFor(e);
     e.sync = o.createSync({
-      storage, auth, projectId: e.projectId, link, enabled: canGo(), setTimeout: o.setTimeout, clearTimeout: o.clearTimeout, now: o.now, random: o.random, delayMs: o.delayMs,
+      storage: guarded(storage), auth, projectId: e.projectId, link, enabled: canGo(), setTimeout: o.setTimeout, clearTimeout: o.clearTimeout, now: o.now, random: o.random, delayMs: o.delayMs,
       onStatus: (/** @type {any} */ s) => onStatus(e, s),
       onLink: (/** @type {any} */ l) => onLink(e, l),
       // 送る前の控え。返事を受け取る前に閉じても、開き直した係が自分の書き込みを見分けられるように
@@ -120,6 +139,8 @@ export function createCloudControl(o) {
   }
   /** @param {Edit} e @param {any} s */
   function onStatus(e, s) {
+    // 別の端末で消された編集は、送り直さずに、この端末の同期を切る
+    if (s.state === 'failed' && s.reason === 'removed') { if (o.settings.autoSync(e.projectId)) { o.settings.setAutoSync(e.projectId, 'off'); o.settings.forgetLink(e.projectId); } release(e); changed(); return; }
     if (e.sync && s.notice && takeNotice(s.notice)) e.sync.dismissNotice(); // 読んだと押すまで、端末に残す（離れたあとの分は release() が受け取る）
     if (s.conflict && !e.conflicted) o.log.conflict();
     e.conflicted = !!s.conflict;
@@ -176,6 +197,7 @@ export function createCloudControl(o) {
     if (!enabled || !id || auth) return;
     const a = auth = o.createAuth(id, () => { if (auth !== a) return; if (cur && cur.sync) cur.sync.authChanged(); changed(); });
     storage = withLog(o.createStorage(auth), o.log, o.now);
+    removed = o.createRemoved ? o.createRemoved(auth) : null;
     script = 'none';
     if (cur) connect(cur);
     void prepare();
@@ -183,7 +205,7 @@ export function createCloudControl(o) {
   function shutDown() {
     for (const d of draining.values()) d.sync.stop();
     if (cur) release(cur);
-    const a = auth; auth = null; storage = null; script = 'none'; login = null; loginResult = null; left = null;
+    const a = auth; auth = null; storage = null; removed = null; script = 'none'; login = null; loginResult = null; left = null;
     if (a) a.logout();
   }
   async function prepare() {
@@ -199,13 +221,13 @@ export function createCloudControl(o) {
   /** @returns {CloudView} */
   function view() {
     const e = cur, s = e && e.sync ? e.sync.status() : null;
-    const localSaved = !!e && e.local === 'saved', nas = !!e && !toDrive(e);
+    const localSaved = !!e && e.local === 'saved', nas = !!e && !toDrive(e), paused = !!e && !o.settings.autoSync(e.projectId) && o.settings.destination(e.projectId) === 'drive';
     const unsent = enabled && !!e && (!localSaved || !s || e.handed !== e.project || s.unsent || !!s.conflict);
     const base = { unsent, reason: s ? s.reason : null, sentAt: s ? s.sentAt : null, verified: !s || s.sentAt === null || s.verified, conflict: s ? s.conflict : null, canList: hasGrant() && online && !holding, granted: hasGrant(), loginResult, left: left !== null, linkId: e && e.sync && e.sync.link() ? e.sync.link().id : null, projectId: e ? e.projectId : null, localSaved, newer: enabled && !!e && e.newer && !(s && s.conflict), enabled, canLogin: enabled && !!auth && online && !hasGrant() && script === 'ready' };
     if (nas) Object.assign(base, { unsent: false, conflict: null, linkId: null, newer: false });
     /** @returns {CloudKind} */
     const kind = () => {
-      if (nas) return login ? 'logging-in' : 'nas';
+      if (nas) return login ? 'logging-in' : paused ? 'paused' : 'nas';
       if (!enabled) return 'off';
       if (!auth) return 'no-id';
       if (login) return 'logging-in';
@@ -338,7 +360,30 @@ export function createCloudControl(o) {
       return r.status === 'ok' && r.link ? { status: 'ok', text: r.text, cloud: cloudInfo(r.link, r.doc) } : { status: r.status };
     },
     /** 編集の一覧をそろえる係（share/home-sync.js）に貸すもの。ログインしていない・書き出し中・通信できないときは null。 */
-    homeParts: () => (storage && hasGrant() && canGo() ? { storage, settings: o.settings } : null),
+    homeParts: () => (storage && hasGrant() && canGo() ? { storage: guarded(storage), settings: o.settings, removed } : null),
+    autoSync: (/** @type {string} */ projectId) => o.settings.autoSync(projectId),
+    /** プロジェクトの「ドライブに自動で同期」を切り替える。オンにし直すと、サイトから消した記録があっても送り直す。 @param {string} projectId @param {boolean} on */
+    async setAutoSync(projectId, on) {
+      if (o.settings.autoSync(projectId) === on) return;
+      const e = cur && cur.projectId === projectId ? cur : null;
+      // 'revive': ログイン前に入れ直した分は、次にドライブとそろえるときに記録を外して送る
+      o.settings.setAutoSync(projectId, on ? 'revive' : 'off');
+      if (!on) { if (e) { e.newer = false; release(e); if (left && left.id === projectId) left = null; } changed(); return; }
+      if (removed && storage && hasGrant()) {
+        try {
+          if ((await removed.list()).has('edit:' + projectId)) { o.settings.forgetLink(projectId); await removed.clear('edit:' + projectId); }
+          o.settings.setAutoSync(projectId, 'on');
+        } catch (_) { /* 読めなければ 'revive' のまま */ }
+      }
+      if (e && cur === e) { connect(e); void checkNewer(); }
+      changed();
+    },
+    /** ドライブの編集データを消したあと: この端末の同期を切り、合わせていたファイルを忘れる。 @param {string} projectId */
+    droppedRemote(projectId) {
+      o.settings.setAutoSync(projectId, 'off'); o.settings.forgetLink(projectId);
+      if (cur && cur.projectId === projectId) { release(cur); cur.newer = false; }
+      changed();
+    },
     notice: () => o.settings.notice(),
     readNotice() { o.settings.clearNotice(); changed(); }
   };

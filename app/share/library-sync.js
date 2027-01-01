@@ -49,7 +49,8 @@ function memoryDest() {
  *   addItem: (type: string, item: any) => Promise<'added'|'invalid'|'full'>,
  *   addFile: (kind: 'font'|'tachie', blob: Blob, name: string) => Promise<'added'|'invalid'|'full'>
  * }} Local
- * @param {{media: any, local: Local, seen: {has: (k: string) => boolean, add: (k: string) => void}, signal?: AbortSignal, onProgress?: (done: number, total: number) => void}} o
+ * @param {{media: any, local: Local, seen: {has: (k: string) => boolean, add: (k: string) => void}, signal?: AbortSignal, onProgress?: (done: number, total: number) => void, removed?: Set<string>}} o
+ *   removed: サイトからドライブ上の分を消したものの指紋（64 桁）。送り直さない。
  * @returns {Promise<{status: string, added: number, sent: number, failed: number, full: boolean, big: string[]}>} status: ok・partial、または止まった理由
  */
 export async function syncLibrary(o) {
@@ -74,7 +75,7 @@ export async function syncLibrary(o) {
   const remember = (/** @type {string} */ sha, /** @type {string} */ same) => { o.seen.add('file:' + sha); o.seen.add(same); };
 
   const get = remote.filter((/** @type {any} */ e) => { const sha = e.sha256.slice(7); return !mine.has(sha) && !o.seen.has('file:' + sha) && !(e.kind !== 'item' && o.seen.has(e.kind + ':' + sha)); });
-  const put = [...mine].filter(([sha]) => !remoteSha.has(sha));
+  const put = [...mine].filter(([sha]) => !remoteSha.has(sha) && !o.removed?.has(sha));
   for (const [sha, m] of mine) if (remoteSha.has(sha)) remember(sha, m.same);
   const total = get.length + put.length;
   let done = 0, inRow = 0;

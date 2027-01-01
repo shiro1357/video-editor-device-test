@@ -77,6 +77,7 @@ export function cloudText(v, nowMs) {
   switch (v.kind) {
     case 'off': return r('');
     case 'nas': return r('保存先: NAS 準備中（ドライブには送りません）', v.canLogin ? 'login' : null, 'この編集の保存先は NAS です。NAS はまだ準備中なので、この端末にだけ保存しています。大事な編集は、ファイルにも書き出してください。');
+    case 'paused': return r('このプロジェクトは、ドライブと同期していません', v.canLogin ? 'login' : null, '「ドライブに自動で同期」がオフです。この端末にだけ保存します。');
     case 'no-id': return r('ドライブ: 設定が要ります', 'setup', '下の「クライアント ID」を貼ると、使い始められます。');
     case 'logging-in': return r('ドライブ: ログインを待っています', 'cancel', '開いた窓でログインしてください。窓が戻らないときは「待つのをやめる」を押してください。編集は続けられます。');
     case 'offline': return r('ドライブ: ネットにつながっていません', null, v.conflict ? 'つながったら、どちらを残すか選んでください。' + safe : !v.granted ? 'つながったら、ログインが要ります。' + safe : v.unsent ? 'つながったら送ります。' + safe : 'つながると、使えるようになります。');
