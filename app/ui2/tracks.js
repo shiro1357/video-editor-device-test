@@ -96,6 +96,16 @@ const grip = button('tl-grip', 'タイムラインの高さを変える（上下
 grip.id = 'tlGrip'; grip.title = '上下に引っぱると、タイムラインとプレビューの広さが変わります';
 grip.append(make('i', ''), make('i', ''));
 top.insertBefore(grip, top.querySelector('#ui2KeyBtn'));
+// つまみは帯の真ん中。帯が狭くて、真ん中に置くとほかのボタンや字に重なるときだけ、空いた所に並べる
+function placeGrip() {
+  const row = top.getBoundingClientRect(), half = grip.offsetWidth / 2, mid = (row.left + row.right) / 2;
+  const hit = [...top.children].some(e => { if (e === grip) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.right > mid - half && r.left < mid + half; });
+  grip.classList.toggle('tl-grip-flow', hit);
+}
+const gripSizes = new ResizeObserver(placeGrip);
+const watchTop = () => { gripSizes.observe(top); for (const e of top.children) if (e !== grip) gripSizes.observe(e); placeGrip(); };
+new MutationObserver(watchTop).observe(top, { childList: true });
+watchTop();
 let tall = 0;
 try { tall = Number(window.localStorage.getItem(HEIGHT_KEY)) || 0; } catch (_) { /* 覚えられなくても、初めの高さで出す */ }
 function applyHeight() {
