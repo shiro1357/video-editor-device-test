@@ -3,5 +3,8 @@
 .tb-box { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; overflow: hidden; pointer-events: none; }
 .tb-outline { fill: transparent; stroke: #3b9bf5; stroke-width: 2; pointer-events: all; cursor: move; touch-action: none; }
 .tb-handle { pointer-events: all; cursor: nwse-resize; touch-action: none; }
+.tb-side[data-axis="x"] { cursor: ew-resize; }
+.tb-side[data-axis="y"] { cursor: ns-resize; }
+.tb-cross { fill: none; stroke: #3b9bf5; stroke-width: 4; stroke-linecap: round; filter: drop-shadow(0 0 1px #000); pointer-events: none; }
 .tb-hit { fill: transparent; }
 .tb-dot { fill: #fff; stroke: #3b9bf5; stroke-width: 3; }

@@ -77,6 +77,8 @@ export function writeCommand(clip, property, patch) {
   const head = headOf(clip);
   if (!head.inside) return null;
   const near = pointNear(keyPoints(clip, property), head), timeUs = near ? near.timeUs : head.localUs;
+  // 自動で打った（書き換えた）点が見えるように、キーフレームを直す状態にして、下の行を開く
+  setUi({ property, clipId: clip.id, timeUs, tools: true, reveal: ui.reveal + 1 });
   return /** @type {[string, any]} */ (['addKeyframe', { clipId: clip.id, property, timeUs, ...valueAt(clip, property, timeUs), ...patch }]);
 }
 
@@ -97,7 +99,7 @@ export function segmentOf(clip, property) {
 }
 
 /** 今見ている項目と、キーフレームの道具を出しているか（通り道のつまみも、その間だけ）、下の行で選んだ点・間の前の点（無ければ null）。右の欄とタイムラインの行で共有する。 */
-export const ui = { property: 'position', tools: false, version: 0, clipId: /** @type {string|null} */ (null), timeUs: /** @type {number|null} */ (null) };
+export const ui = { property: 'position', tools: false, /** 点を書いた回数（下の行を開き直す合図） */ reveal: 0, version: 0, clipId: /** @type {string|null} */ (null), timeUs: /** @type {number|null} */ (null) };
 /** @param {Partial<typeof ui>} change */
 export const setUi = change => { Object.assign(ui, change); ui.version++; };
 

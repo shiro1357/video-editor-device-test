@@ -267,7 +267,7 @@ function refresh() {
   else if (s && s.texts.length && !(/** @type {any} */ (page.ed).texts.isReady())) hint = /** @type {any} */ (page.ed).fontFailed ? messageFor('TEXT_FONT_FAILED') : '文字の形を読み込んでいます…';
   else if (s && !empty) {
     if (st || s.selectedBgm() || s.selectedVoice() || s.selectedPhoto()) hint = '端をつまむと時間、真ん中をつかむと全体が動きます。';
-    else if (!sel) hint = '帯のクリップをタップすると選べます。';
+    else if (!sel) hint = page.together ? '帯か画面の映像をタップすると選べます。' : '帯のクリップをタップすると選べます。';
     else if (p.movePrev === 'REORDER_NEEDS_RIPPLE') hint = messageFor('REORDER_NEEDS_RIPPLE');
     else if (p.split === 'NO_CLIP_AT_PLAYHEAD' || p.split === 'ZERO_LENGTH' || p.split === 'SPLIT_IN_CROSSFADE') hint = messageFor(p.split);
   }

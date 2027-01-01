@@ -21,7 +21,7 @@ toggle.hidden = true;
 $('ui2KeyBtn').before(note);
 $('ui2KeyBtn').after(toggle);
 
-let open = true;
+let open = true, revealed = 0;
 toggle.addEventListener('click', () => { open = !open; drawn = ''; });
 
 /** 指で動かしている点 @type {{pointerId: number, el: HTMLElement, clipId: string, property: string, timeUs: number, frame: number, to: number, x: number, y: number, moved: boolean, pxPerFrame: number}|null} */
@@ -81,6 +81,7 @@ function segButton(clip, property, name, a, b) {
   return el;
 }
 function draw() {
+  if (revealed !== ui.reveal) { revealed = ui.reveal; open = true; drawn = ''; }
   const e = edit(), t = e && targetOf(), has = !!t && PROPS.some(([p]) => keyPoints(t.clip, p).length);
   // 行は、キーフレームを直している間（「キーフレーム」を押してから「完了」まで）だけ出す
   const show = has && ui.tools;
