@@ -1,7 +1,7 @@
 // 新しい画面のタイムラインの段（VS-75・VS-88）: 左の段の見出し（音・表示・ロック）、メインの左端の磁石（吸着）、上下の「＋」（段を足す）、段ごとの帯（T+1・メイン・T-1。どの段にも何でも置ける）、クリップの端への吸い付き、マーカー、「上へ」「下へ」、切り替えの印。
 // 帯の操作（タップ・横に送る・端をつまむ・真ん中をつかむ）は、今の帯の部品（editor/text-strip.js・clip-strip.js）のまま。指で送る・慣性・ピンチはタイムライン本体が行う。
 // 編集は editor/page.js の窓口（__editorTracks）か、命令（__editorV5.apply）。表示は textContent と SVG の要素だけ。
-// 数値（吸い付きの 12px・見出しの幅・色）は、承認した見本の値。ほかは「実験的な初期値」。
+// 数値（見出しの幅・色）は、承認した見本の値。ほかは「実験的な初期値」。
 import { frameToUs } from '../edit-core/index.js';
 import { frameAtOrAfter } from '../editor/frames.js';
 import { createPointerForwarder } from '../editor/pointer-forward.js';
@@ -149,7 +149,7 @@ function toggleSnap() {
   hooks().say(snapOn ? '吸着をオンにしました。' : '吸着をオフにしました。');
 }
 /**
- * 帯の部品（root.snapFrames）から呼ばれる。動かしている端が、0・再生位置・マーカー・ほかのクリップの端の 12px 以内なら、そこに合うコマ数を返す。
+ * 帯の部品（root.snapFrames）から呼ばれる。動かしている端が、0・再生位置・マーカー・ほかのクリップの端の SNAP_PX 以内なら、そこに合うコマ数を返す。
  * @param {{clipId: string, part: 'start'|'end'|'body', rawFrames: number, frames: number, pxPerFrame: number}} t
  */
 function snapFrames(t) {
