@@ -127,6 +127,8 @@ export function createDriveStatus(o) {
     try {
       // 自動の送信が、消したそばから送り直さないように、先に控える
       o.settings.setRemovedMedia(r.key, true);
+      // ほかの端末も自動で送り直さないように、ドライブに記録を置く
+      await o.control.homeParts?.()?.removed?.add('sha:' + r.key.replace(/^sha256:/, '').split(':')[0]);
       for (const id of r.ids) {
         const x = await client.trash({ id });
         if (x.status !== 'ok' && x.status !== 'not-found') { failed = textOf(x.status); break; }

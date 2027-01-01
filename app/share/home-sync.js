@@ -8,7 +8,8 @@ import { readEditFile } from '../edit-store/edit-file.js';
 const OK = new Set(['saved', 'saved-unverified', 'overwrote-other']);
 
 /**
- * @param {{storage: any, library: any, settings: {link: (id: string) => any, setLink: (id: string, r: any) => void, destination: (id: string) => string},
+ * @param {{storage: any, library: any, settings: {link: (id: string) => any, setLink: (id: string, r: any) => void, destination: (id: string) => string,
+ *   autoSync: (id: string) => boolean, reviving: (id: string) => boolean, setAutoSync: (id: string, state: 'on'|'off'|'revive') => void, forgetLink: (id: string) => void}, removed?: {list: () => Promise<Map<string, string[]>>, clear: (key: string) => Promise<void>}|null,
  *   buildText: (project: any, savedAtMs: number, timelineUs: number) => string|null, md5: (s: string) => string, now: () => number,
  *   open: () => {projectId: string, project: any}|null, replaceOpen: (text: string, link: any) => Promise<boolean>, nameOf: (project: any) => string}} o
  *   open: 今開いている編集（無ければ null）。replaceOpen: 開いている編集を、ドライブの新しい中身に入れ替える。
@@ -28,6 +29,18 @@ export async function syncHome(o) {
   for (const e of [...remote.entries].sort((a, b) => String(b.modifiedAt || '').localeCompare(String(a.modifiedAt || '')))) {
     if (e.copy || !e.supported || !e.version) continue;
     if (!drive.has(e.projectId) || o.settings.link(e.projectId)?.link.id === e.id) drive.set(e.projectId, e);
+  }
+
+  // サイトから消した編集: 取り込まない。この端末にもあれば、同期を切る（オンにし直した分を除く）
+  const marks = o.removed ? await o.removed.list().catch(() => null) : new Map();
+  if (!marks) return { ...out, status: 'network' };
+  for (const key of marks.keys()) {
+    if (!key.startsWith('edit:')) continue;
+    const id = key.slice(5);
+    if (o.settings.reviving(id)) { try { o.settings.forgetLink(id); await o.removed?.clear(key); o.settings.setAutoSync(id, 'on'); } catch (_) { drive.delete(id); } continue; }
+    drive.delete(id);
+    if (o.settings.link(id)) { o.settings.setAutoSync(id, 'off'); o.settings.forgetLink(id); }
+    else if (o.settings.autoSync(id) && local.items.some((/** @type {any} */ i) => i.projectId === id)) o.settings.setAutoSync(id, 'off');
   }
 
   /** ドライブの 1 つを読む。 @param {any} entry */
@@ -59,7 +72,7 @@ export async function syncHome(o) {
       if (put && put.status === 'ok') { remember(got); out.received++; } else if (!put || put.status !== 'current') out.failed++;
       continue;
     }
-    if (o.settings.destination(id) !== 'drive') continue;
+    if (o.settings.destination(id) !== 'drive' || !o.settings.autoSync(id)) continue;
     if (!record) {
       const got = await fetch(entry);
       if (!got) out.failed++; else if (hash(got.project) === hash(here.project)) remember(got); else out.both++;
@@ -88,12 +101,13 @@ export async function syncHome(o) {
   const anywhere = new Set(remote.entries.map((/** @type {any} */ e) => e.projectId));
   for (const item of local.items) {
     const id = item.projectId;
-    if (!id || item.unreadable || item.differs || anywhere.has(id) || o.open()?.projectId === id || o.settings.link(id) || o.settings.destination(id) !== 'drive') continue;
+    if (!id || item.unreadable || item.differs || anywhere.has(id) || o.open()?.projectId === id || o.settings.link(id) || o.settings.destination(id) !== 'drive' || !o.settings.autoSync(id)) continue;
     const here = /** @type {any} */ (await mine(id));
     if (!here || here.broken) continue;
     const savedAtMs = Date.parse(item.savedAt) || o.now(), text = o.buildText(here.project, savedAtMs, 0);
     if (text === null) { out.failed++; continue; }
     const w = await o.storage.create({ projectId: id, name: o.nameOf(here.project), text });
+    if (w.status === 'removed') { o.settings.setAutoSync(id, 'off'); continue; }
     if (OK.has(w.status) && w.id && w.version) { remember({ project: here.project, savedAtMs, link: { link: { projectId: id, id: w.id, version: w.version, fingerprint: o.md5(text) }, sent: { savedAtMs, timelineUs: 0 } } }); out.sent++; } else out.failed++;
   }
   return out;

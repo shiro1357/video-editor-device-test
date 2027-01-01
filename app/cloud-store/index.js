@@ -5,3 +5,4 @@ export { createGoogleAuth } from './google-auth.js';
 export { md5 } from './md5.js';
 export { blobSource, createDriveMedia } from './media-drive.js';
 export { createCloudSync } from './sync.js';
+export { createRemovedStore } from './removed.js';

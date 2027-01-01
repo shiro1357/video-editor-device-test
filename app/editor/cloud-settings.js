@@ -12,6 +12,8 @@ export const SENDS_PREFIX = 'editor.cloud-sending/1:';
 export const MEDIA_MODE_PREFIX = 'editor.cloud-media-mode/1:';
 /** プロジェクトの保存先。初めの保存先（ドライブ）なら何も書かない。 */
 export const DESTINATION_PREFIX = 'editor.cloud-destination/1:';
+/** プロジェクトごとの「ドライブに自動で同期」。何も無ければオン。この端末だけの設定。 */
+export const AUTOSYNC_PREFIX = 'editor.cloud-autosync/1:';
 export const MEDIA_SENT_KEY = 'editor.cloud-media-sent/1';
 /** この端末でドライブから消した素材（自動では送り直さない）。 */
 export const MEDIA_REMOVED_KEY = 'editor.cloud-media-removed/1';
@@ -73,6 +75,13 @@ export function createCloudSettings(getStorage, builtInId = BUILT_IN_CLIENT_ID) 
     /** @param {string} projectId @param {unknown} id */
     setDestination(projectId, id) { const d = destinationOf(id).id; put(DESTINATION_PREFIX + projectId, d === DEFAULT_DESTINATION ? null : d); },
     /** 素材の送り方（VS-66-share）。プロジェクトごと。何も覚えていなければ手動。auto-stopped: 自動だが、利用者が中止した。 @param {string} projectId @returns {'manual'|'auto'|'auto-stopped'} */
+    autoSync: (/** @type {string} */ projectId) => get(AUTOSYNC_PREFIX + projectId) !== 'off',
+    /** オンにし直した直後は 'revive'（消した記録があっても送る）。 @param {string} projectId */
+    reviving: projectId => get(AUTOSYNC_PREFIX + projectId) === 'revive',
+    /** @param {string} projectId @param {'on'|'off'|'revive'} state */
+    setAutoSync(projectId, state) { put(AUTOSYNC_PREFIX + projectId, state === 'on' ? null : state); },
+    /** 合わせていたドライブのファイルを忘れる（消したとき・送り直すとき）。 @param {string} projectId */
+    forgetLink(projectId) { put(LINK_PREFIX + projectId, null); put(SENDS_PREFIX + projectId, null); },
     mediaMode(projectId) { const v = get(MEDIA_MODE_PREFIX + projectId); return v === 'auto' || v === 'auto-stopped' ? v : 'manual'; },
     /** @param {string} projectId @param {'manual'|'auto'|'auto-stopped'} mode */
     setMediaMode(projectId, mode) { put(MEDIA_MODE_PREFIX + projectId, mode === 'manual' ? null : mode); },

@@ -37,7 +37,9 @@ export function createLibrarySyncPanel(o) {
     const stop = running = new AbortController();
     draw(); say('そろえています…');
     try {
-      const r = await syncLibrary({ media: o.createMedia(a), local, seen, signal: stop.signal, onProgress: (d, t) => say('そろえています…（' + d + ' / ' + t + '）') });
+      const marks = await o.control.homeParts?.()?.removed?.list();
+      const removed = new Set([...(marks?.keys() || [])].filter(k => k.startsWith('sha:')).map(k => k.slice(4)));
+      const r = await syncLibrary({ media: o.createMedia(a), local, seen, removed, signal: stop.signal, onProgress: (d, t) => say('そろえています…（' + d + ' / ' + t + '）') });
       tried = await signature();
       const counts = '送った ' + r.sent + ' 件・受け取った ' + r.added + ' 件';
       const big = r.big.length ? '大きすぎるので、そろえなかったもの: ' + r.big.join('、') : '';

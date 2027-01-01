@@ -3,7 +3,7 @@
 // 決まり: 保存できたと分かるとき以外は、「保存済み」と出さない。
 import { cloudText, LOGIN_TOP } from '../editor/cloud-text.js';
 
-const KINDS = ['no-id', 'logging-in', 'offline', 'preparing', 'script-failed', 'login', 'ready', 'held', 'local-saving', 'local-failed', 'conflict', 'waiting', 'sending', 'sent', 'saved', 'failed', 'unknown', 'nas'];
+const KINDS = ['no-id', 'logging-in', 'offline', 'preparing', 'script-failed', 'login', 'ready', 'held', 'local-saving', 'local-failed', 'conflict', 'waiting', 'sending', 'sent', 'saved', 'failed', 'unknown', 'nas', 'paused'];
 /** @param {string} kind @param {string|null} [loginResult] */
 const textOf = (kind, loginResult = null) => cloudText(/** @type {any} */ ({ kind, unsent: false, reason: null, sentAt: null, verified: true, conflict: null, granted: false, loginResult, left: false, localSaved: false }), 0).text;
 /** 文の始まり → 状態。長いものから比べる（「保存しました」に時刻が付くなど）。 */
@@ -33,6 +33,7 @@ export function driveState(i) {
     case 'conflict': return r('conflict', 'ぶつかった');
     case 'failed': case 'unknown': return r('failed', 'ドライブに送れていない');
     case 'nas': return local === 'saving' ? r('saving', '保存中') : r('off', 'NAS 準備中・端末に保存');
+    case 'paused': return local === 'saving' ? r('saving', '保存中') : r('off', '同期オフ・端末に保存');
     case 'script-failed': return r('failed', 'ログインの準備ができない');
     case 'local-failed': return r('local-failed', '端末に保存できません');
     case 'ready': return linked('idle', 'ドライブに接続中');
