@@ -12,8 +12,8 @@ const TABLE = [...KINDS.map(k => [textOf(k), k]), ...Object.keys(LOGIN_TOP).map(
 export const cloudKind = text => (TABLE.find(([t]) => text.startsWith(t)) || [null, null])[1];
 
 /**
- * @param {{cloudShown: boolean, cloudText: string, saveText: string, saveBad: boolean}} i
- * @returns {{state: 'off'|'saving'|'saved'|'login'|'logging-in'|'conflict'|'failed'|'local-failed'|'idle', label: string}}
+ * @param {{cloudShown: boolean, cloudText: string, saveText: string, saveBad: boolean, unsent?: number, sending?: boolean}} i unsent: ドライブに無い素材の数。sending: 素材を送っている途中
+ * @returns {{state: 'off'|'materials'|'saving'|'saved'|'login'|'logging-in'|'conflict'|'failed'|'local-failed'|'idle', label: string}}
  */
 export function driveState(i) {
   const local = i.saveText.startsWith('保存しました') ? 'saved' : i.saveText.startsWith('保存しています') ? 'saving' : i.saveBad ? 'bad' : 'none';
@@ -21,19 +21,24 @@ export function driveState(i) {
   const r = (state, label) => ({ state, label });
   if (i.saveBad && i.saveText.startsWith('別の画面')) return r('conflict', 'ぶつかった');
   if (local === 'bad') return r('local-failed', '端末に保存できません');
-  const offline = () => (local === 'saved' ? r('off', '未接続・端末に保存') : local === 'saving' ? r('saving', '保存中') : r('off', '未接続'));
+  const off = (/** @type {string} */ label) => (local === 'saving' ? r('saving', '保存中') : r('off', label));
+  /** 編集の内容は送れている（または接続中）。素材の様子も見る。 @param {any} state @param {string} label */
+  const linked = (state, label) => (i.sending ? r('saving', 'ドライブへ送信中') : i.unsent ? r('materials', 'ドライブ: 素材があと ' + i.unsent + ' 個') : r(state, label));
   const kind = i.cloudShown ? cloudKind(i.cloudText) : null;
   switch (kind) {
-    case 'sent': case 'saved': return r('saved', '✓ ドライブに保存済み');
+    case 'sent': case 'saved': return linked('saved', '✓ ドライブに保存済み');
     case 'local-saving': case 'sending': case 'waiting': case 'held': return r('saving', '保存中');
     case 'logging-in': return r('logging-in', 'ログイン中…');
-    case 'login': return r('login', 'ログインが切れた');
+    case 'login': return r('login', 'ドライブ: ログインしてね');
     case 'conflict': return r('conflict', 'ぶつかった');
     case 'failed': case 'unknown': return r('failed', 'ドライブに送れていない');
     case 'nas': return local === 'saving' ? r('saving', '保存中') : r('off', 'NAS 準備中・端末に保存');
     case 'script-failed': return r('failed', 'ログインの準備ができない');
     case 'local-failed': return r('local-failed', '端末に保存できません');
-    case 'ready': return r('idle', 'ドライブに接続中');
-    default: return offline();
+    case 'ready': return linked('idle', 'ドライブに接続中');
+    case 'offline': return off('ネット未接続');
+    case 'preparing': return off('ドライブ: 準備中');
+    case 'no-id': return off('ドライブ: 設定が必要');
+    default: return off('ドライブ: 使っていない');
   }
 }
