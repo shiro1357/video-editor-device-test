@@ -13,8 +13,9 @@ const settingName = f => {
 };
 
 /**
- * 行: {key, category, name, size(分からなければ null), date, where: 'both'|'drive'|'local', note, del(消せるドライブの中身。この端末だけの行は null)}
- * @param {{edits: any[], media: any[], localEdits: any[], localMedia: any[], localSettings: {sha256: string, type: string, name: string}[]}} i
+ * 行: {key, category, name, size(分からなければ null), date, where: 'both'|'drive'|'local', note, del(消せるドライブの中身。この端末だけの行は null),
+ *   up(ドライブへ送れる、この端末だけのもの), local(この端末から消せるもの), projectId か sha(どのプロジェクトのものかを見分ける)}
+ * @param {{edits: any[], media: any[], localEdits: any[], localMedia: any[], localSettings: {sha256: string, type: string, name: string, entry?: any}[]}} i
  * edits: drive-storage の list。media: media-drive の list。localEdits: 編集の一覧。localMedia: 素材の保存庫。localSettings: この端末の設定・フォント。
  */
 export function buildRows(i) {
@@ -24,17 +25,18 @@ export function buildRows(i) {
   const newest = (/** @type {any} */ a, /** @type {any} */ b) => String(b.modifiedAt).localeCompare(String(a.modifiedAt));
   for (const f of [...i.edits].sort(newest)) {
     const name = String(f.name).replace(/\.json$/, '');
-    if (f.copy) { rows.push({ key: 'copy:' + f.id, category: 'edit', name, size: f.bytes, date: f.modifiedAt, where: 'drive', note: '控え（写し）', del: { type: 'copy', ids: [f.id] } }); continue; }
+    if (f.copy) { rows.push({ key: 'copy:' + f.id, category: 'edit', name, size: f.bytes, date: f.modifiedAt, where: 'drive', note: '控え（写し）', projectId: f.projectId, del: { type: 'copy', ids: [f.id] } }); continue; }
     projects.set(f.projectId, [...(projects.get(f.projectId) || []), f]);
   }
   for (const [pid, files] of projects) {
     const local = here.get(pid);
     rows.push({ key: 'edit:' + pid, category: 'edit', name: local?.name && local.name !== '編集' ? local.name : String(files[0].name).replace(/\.json$/, ''), size: files.reduce((s, f) => s + (f.bytes || 0), 0), date: files[0].modifiedAt,
-      where: local ? 'both' : 'drive', note: files.length > 1 ? files.length + ' ファイル' : '', del: { type: 'edit', projectId: pid, ids: files.map(f => f.id) } });
+      where: local ? 'both' : 'drive', note: files.length > 1 ? files.length + ' ファイル' : '', projectId: pid, del: { type: 'edit', projectId: pid, ids: files.map(f => f.id) }, local: local ? { type: 'edit', projectId: pid } : null });
   }
-  for (const [pid, x] of here) if (!projects.has(pid)) rows.push({ key: 'local-edit:' + pid, category: 'edit', name: x.name, size: null, date: x.savedAt, where: 'local', note: '', del: null });
+  for (const [pid, x] of here) if (!projects.has(pid)) rows.push({ key: 'local-edit:' + pid, category: 'edit', name: x.name, size: null, date: x.savedAt, where: 'local', note: '', projectId: pid, del: null, up: { type: 'edit', projectId: pid }, local: { type: 'edit', projectId: pid } });
 
-  const onDevice = new Set(i.localMedia.map(e => hexOf(e.sha256) + ':' + e.size));
+  /** 同じ中身の素材の、保存庫の番号 @type {Map<string, string[]>} */ const onDevice = new Map();
+  for (const e of i.localMedia) { const k = hexOf(e.sha256) + ':' + e.size; onDevice.set(k, [...(onDevice.get(k) || []), e.id]); }
   const mySettings = new Set(i.localSettings.map(x => hexOf(x.sha256)));
   /** @type {Map<string, any>} */ const drive = new Map();
   for (const f of [...i.media].sort(newest)) {
@@ -44,7 +46,7 @@ export function buildRows(i) {
     if (old) { old.del.ids.push(f.id); continue; }
     const setting = category === 'setting';
     const row = { key: 'media:' + key, category, name: setting ? settingName(f) : f.name, size: f.size, date: f.modifiedAt, where: (setting ? mySettings.has(sha) : onDevice.has(key)) ? 'both' : 'drive',
-      note: f.kind === 'export' ? '書き出した動画' : '', del: { type: setting ? 'setting' : 'media', ids: [f.id], sha, size: f.size } };
+      note: f.kind === 'export' ? '書き出した動画' : '', sha, del: { type: setting ? 'setting' : 'media', ids: [f.id], sha, size: f.size }, local: !setting && onDevice.has(key) ? { type: 'media', ids: onDevice.get(key) } : null };
     drive.set(key, row); rows.push(row);
   }
   const inDrive = new Set([...drive.keys()].map(k => k.split(':')[0]));
@@ -53,15 +55,22 @@ export function buildRows(i) {
     const key = hexOf(e.sha256) + ':' + e.size;
     if (drive.has(key) || seen.has(key)) continue;
     seen.add(key);
-    rows.push({ key: 'local-media:' + key, category: localCategory(e), name: e.name || '名前のない素材', size: e.size, date: e.importedAt || null, where: 'local', note: '', del: null });
+    const category = localCategory(e), sha = hexOf(e.sha256);
+    rows.push({ key: 'local-media:' + key, category, name: e.name || '名前のない素材', size: e.size, date: e.importedAt || null, where: 'local', note: '', sha, del: null,
+      up: { type: 'media', id: e.id, kind: category === 'audio' ? 'bgm' : category === 'image' ? 'photo' : 'video', sha, size: e.size, name: e.name || '素材', mime: e.mime || '' }, local: { type: 'media', ids: onDevice.get(key) } });
   }
   for (const x of i.localSettings) {
     const sha = hexOf(x.sha256);
     if (inDrive.has(sha)) continue;
-    rows.push({ key: 'local-setting:' + sha, category: 'setting', name: (ITEM_TEXT[x.type] || x.type) + ': ' + x.name, size: null, date: null, where: 'local', note: '', del: null });
+    rows.push({ key: 'local-setting:' + sha, category: 'setting', name: (ITEM_TEXT[x.type] || x.type) + ': ' + x.name, size: null, date: null, where: 'local', note: '', sha, del: null, up: x.entry ? { type: 'setting', entry: x.entry, sha } : null });
   }
   return rows;
 }
+
+/** 1 つのプロジェクトに関係する行だけにする。shas: 使っている素材とフォントの指紋（64 桁）。 @param {any[]} rows @param {string} projectId @param {Set<string>} shas */
+export const projectRows = (rows, projectId, shas) => rows.filter(r => (r.category === 'edit' ? r.projectId === projectId : shas.has(r.sha)));
+/** 編集データが使う素材とフォントの指紋。 @param {any} project */
+export const shasOf = project => new Set([...(project?.assets || []).map((/** @type {any} */ a) => hexOf(a.fingerprint?.sha256)), ...(project?.fonts || []).map((/** @type {any} */ f) => hexOf(f.sha256))].filter(Boolean));
 
 /** 種類ごとの件数と、ドライブで使っている大きさ。 @param {any[]} rows */
 export function summarize(rows) {

@@ -16,6 +16,10 @@
 .dm-local { border-color: #d9a441; color: #f0c36a; }
 .dm-both { border-color: #4a9; color: #8dd8c0; }
 .dm-bar { margin: 12px 0; }
+.dm-modes { margin-block: 8px; }
+.dm-modes .btn[aria-pressed="true"] { background: #5fc9bd; color: #0b1f1d; }
+.drive-manager select { width: 100%; min-height: 44px; margin-bottom: 8px; }
+.drive-manager [hidden] { display: none !important; }
 .dm-confirm ul { max-height: 200px; overflow: auto; }
 
 /* 上の帯の「自動同期」のスイッチ（ドライブのボタンの横） */
