@@ -48,7 +48,7 @@ export function createPhotoWiring(page, { $, say, note, refresh, redraw, refuse,
 
   const screenDrag = createScreenDrag({
     el: $('screenBox'),
-    getTarget: () => { const s = page.ed && page.ed.session, b = s && s.selectedPhoto(); return b && !page.switching && !page.exporting && $('screenBox').classList.contains('movable') ? { clip: b.clip, size: s.size } : null; },
+    getTarget: () => { const s = page.ed && page.ed.session, b = s && s.selectedPhoto(); return b && !page.switching && !page.exporting && $('screenBox').classList.contains('movable') && !$('screenBox').querySelector('.tb-box:not([style*="none"])') ? { clip: b.clip, size: s.size } : null; },
     onStart: () => { commitText(); if (!page.ed || page.ed.strip.isTrimming() || page.ed.photoStrip.isDragging() || !page.ed.bridge.halt()) { refuse('TOUCHING'); return false; } stopPlayback(true); say(null); return true; },
     onMove: (transform, id) => preview(id, transform),
     onEnd: (transform, id) => { const b = page.ed && page.ed.session.selectedPhoto(); if (!transform || !b || b.id !== id || !command((/** @type {any} */ s, /** @type {number} */ f) => s.photoEdit(transform, f))) show(null); }

@@ -235,7 +235,23 @@ export function createVideoEngine(o) {
     const { groups } = splitCompoundTexts(playlist, [...textsFor(tUs), ...belowFor(tUs).flatMap(x => x.texts)]);
     try { return paintBelowTexts(compoundPool, { width: canvas.width, height: canvas.height }, playlist, /** @type {any} */ (o.texts), groups, atOf(tUs), () => createScratch(canvas)); } catch (e) { if (!textFailed && o.onTextError) o.onTextError(e); textFailed = true; return []; }
   }
-  /** 指で動かしている間・つまみの途中の、重ねた写真の見本 @type {{clipId: string, transform: any}|null} */ let previewOverlay = null;
+  /**
+   * 指で動かしている間・つまみの途中の見本。transform は重ねた写真の置き方の差し替え。
+   * override は場面にも重ねた物にも使い、位置と大きさを差し替える（位置・大きさの点は、見本の間は使わない）。
+   * @type {{clipId: string, transform?: any, override?: any}|null}
+   */
+  let previewOverlay = null;
+  /** override を当てたクリップ（同じ見本の間は、同じ入れ物を返す） @type {{of: any, by: any, clip: any}|null} */ let previewMade = null;
+  /** @param {any} clip */
+  function withPreview(clip) {
+    const p = previewOverlay;
+    if (!p || !p.override || p.clipId !== clip.clipId) return clip;
+    if (!previewMade || previewMade.of !== clip || previewMade.by !== p) {
+      const { position, scale, ...keyframes } = clip.keyframes || {};
+      previewMade = { of: clip, by: p, clip: { ...clip, keyframes, transform: { positionX: 0, positionY: 0, scaleX: 1, scaleY: 1, rotationDeg: 0, ...clip.transform, ...p.override } } };
+    }
+    return previewMade.clip;
+  }
   /** 最後に描いた、重ねた写真 @type {readonly any[]} */ let drawnOverlays = [];
   /** 重ねた動画の読み手（クリップの id ごと） @type {Map<string, ReturnType<typeof createClipReader>>} */
   const overlayReaders = new Map();
@@ -264,10 +280,11 @@ export function createVideoEngine(o) {
   /** 時刻 tUs に描く写真と動画（奥 → 手前）。まだ読めていないものは、入れない。 @param {number} tUs */
   function overlaysFor(tUs) {
     return overlaysAtTime(playlist.overlays, tUs, playlist.frameRate).flatMap((/** @type {any} */ item) => {
-      const transform = previewOverlay && previewOverlay.clipId === item.clipId ? previewOverlay.transform : item.transform;
-      if (item.video) { const frame = overlayFrame(item, tUs); return frame ? [{ item, still: null, frame, transform }] : []; }
+      const shownItem = withPreview(item);
+      const transform = previewOverlay && previewOverlay.clipId === item.clipId && previewOverlay.transform ? previewOverlay.transform : shownItem.transform;
+      if (item.video) { const frame = overlayFrame(item, tUs); return frame ? [{ item: shownItem, still: null, frame, transform }] : []; }
       const still = /** @type {any} */ (o.stills).peek(item.sourceKey);
-      return still ? [{ item, still, frame: null, transform }] : [];
+      return still ? [{ item: shownItem, still, frame: null, transform }] : [];
     });
   }
   /** @param {readonly any[]} a @param {readonly any[]} b */
@@ -321,7 +338,7 @@ export function createVideoEngine(o) {
   }
   /** 場面 1 つぶんの絵（見せ方と暗さまで）。 @param {any} to @param {any} size @param {any} f @param {number} tUs @param {number} clipIndex */
   function paintScene(to, size, f, tUs, clipIndex) {
-    drawScene(to, size, f, playlist, playlist.clips[clipIndex].transform);
+    drawScene(to, size, f, playlist, withPreview(playlist.clips[clipIndex]).transform);
     darken(to, size, brightOf(clipIndex, tUs));
   }
   /** @param {any} f コマ（sample）か、写真の絵（still） @param {number} tUs @param {number} clipIndex その絵の場面 */
@@ -331,7 +348,7 @@ export function createVideoEngine(o) {
     drawnBright = brightOf(clipIndex, tUs); drawnMix = mix;
     if (gpu) {
       drawnOverlays = overlaysFor(tUs);
-      paintLooks({ atUs: atOf(tUs), scene: { clip: playlist.clips[clipIndex], picture: f }, under: under ? { clip: playlist.clips[under.clipIndex], picture: under.frame } : null, mix, overlays: drawnOverlays, belowTexts: belowLayers(tUs), compoundTexts: compoundTexts(tUs) });
+      paintLooks({ atUs: atOf(tUs), scene: { clip: withPreview(playlist.clips[clipIndex]), picture: f }, under: under ? { clip: withPreview(playlist.clips[under.clipIndex]), picture: under.frame } : null, mix, overlays: drawnOverlays, belowTexts: belowLayers(tUs), compoundTexts: compoundTexts(tUs) });
     } else {
       if (mix === null || !under) paintScene(g, canvas, f, tUs, clipIndex);
       else {

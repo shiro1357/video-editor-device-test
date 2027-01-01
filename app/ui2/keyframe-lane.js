@@ -11,13 +11,15 @@ const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementB
 const edit = () => /** @type {any} */ (window).__editorPage.get();
 const make = (/** @type {string} */ tag, /** @type {string} */ className) => { const e = document.createElement(tag); e.className = className; return e; };
 
-const lane = make('div', 'kf-lane'), toggle = /** @type {HTMLButtonElement} */ (make('button', 'ui2-tool kf-toggle')), rows = make('div', 'kf-rows'), note = make('span', 'kf-note');
+const lane = make('div', 'kf-lane'), toggle = /** @type {HTMLButtonElement} */ (make('button', 'btn kf-toggle')), rows = make('div', 'kf-rows'), note = make('span', 'kf-note');
 toggle.type = 'button'; toggle.id = 'kfToggle';
 note.setAttribute('role', 'status');
-const bar = make('div', 'kf-bar');
-bar.append(toggle, note);
-lane.append(bar, rows);
+lane.append(rows);
 lane.hidden = true;
+// 開閉のボタンと知らせは、タイムラインの上の段の右端に置く（行を 1 段使わない）
+toggle.hidden = true;
+$('ui2KeyBtn').before(note);
+$('ui2KeyBtn').after(toggle);
 
 let open = true;
 toggle.addEventListener('click', () => { open = !open; drawn = ''; });
@@ -80,8 +82,12 @@ function segButton(clip, property, name, a, b) {
 }
 function draw() {
   const e = edit(), t = e && targetOf(), has = !!t && PROPS.some(([p]) => keyPoints(t.clip, p).length);
-  if (lane.hidden === has) lane.hidden = !has;
-  if (!t || !has) { drawn = builtFor = ''; points = []; segs = []; drag = null; note.textContent = ''; return; }
+  // 行は、キーフレームを直している間（「キーフレーム」を押してから「完了」まで）だけ出す
+  const show = has && ui.tools;
+  if (lane.hidden === show) lane.hidden = !show;
+  if (toggle.hidden === show) toggle.hidden = !show;
+  if (!t || !ui.tools) note.textContent = '';
+  if (!t || !show) { drawn = builtFor = ''; points = []; segs = []; drag = null; return; }
   // 選んだものの帯のすぐ下に置く
   // 段の画面（tracks.js）があれば、その写真の段かメインの段のすぐ下
   const own = document.querySelector(t.kind !== 'scene' ? '.tl-row:has(.photo-clip.selected)' : '.tl-row-main');
@@ -91,7 +97,8 @@ function draw() {
   const built = JSON.stringify([open, t.clip.id, list.map(r => [r.p, r.keys.map((/** @type {any} */ k) => k.timeUs), keyPoints(t.clip, r.p).map((/** @type {any} */ k) => [k.timeUs, k.ease])])]);
   if (built !== builtFor && !drag) {
     builtFor = built;
-    toggle.textContent = (open ? '▼' : '▶') + ' キーフレーム（' + list.length + ' 項目）';
+    toggle.textContent = open ? '▼' : '▶';
+    toggle.setAttribute('aria-label', 'キーフレームの行（' + list.length + ' 項目）を' + (open ? '閉じる' : '開く'));
     toggle.setAttribute('aria-expanded', String(open));
     rows.hidden = !open;
     points = []; segs = [];
