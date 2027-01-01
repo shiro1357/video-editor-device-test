@@ -173,6 +173,9 @@ function start() {
   const syncBox = make('input'); syncBox.type = 'checkbox'; syncBox.id = 'pjAutoSync';
   const syncRow = make('label', 'toggle'); syncRow.id = 'pjAutoSyncRow'; syncRow.append(syncBox, make('span', '', 'ドライブに自動で同期（この端末の設定）'));
   syncBox.addEventListener('change', () => { const s = editing(); if (s) void cloud().setAutoSync(s.project.projectId, syncBox.checked).then(() => { drawn = ''; }); drawn = ''; });
+  // 上の帯のドライブのボタンの横にも、同じスイッチを置く
+  const headSync = document.getElementById('ui2AutoSync'), headBox = /** @type {HTMLInputElement|null} */ (document.getElementById('ui2AutoSyncBox'));
+  headBox?.addEventListener('change', () => { const s = editing(); if (s) void cloud().setAutoSync(s.project.projectId, headBox.checked).then(() => { drawn = ''; }); drawn = ''; });
   note.after(destHead, destRow, destNote, syncRow);
   // 新規の間は、一覧の右の欄に出す（見本の HomeNew）。比率の形の見本を上に付ける
   const preview = make('div', 'pj-preview'), shape = make('div'); shape.id = 'pjShape'; preview.append(shape);
@@ -309,6 +312,7 @@ function start() {
     const key = JSON.stringify([next, customOpen, colorOpen, !!s, home, destination, autoSync]);
     if (key === drawn && project === drawnProject) return;
     drawn = key; drawnProject = project;
+    if (headSync && headBox) { headSync.hidden = autoSync === null || destination !== 'drive'; if (autoSync !== null) headBox.checked = autoSync; }
     panel.hidden = !next && !s;
     if (panel.hidden) return;
     const now = next ? { fit: next.fit, background: next.background } : fitOf(s);
