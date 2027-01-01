@@ -1,0 +1,133 @@
+/* 選んでもらったデザインの仕上げ（D-167）。ほかの CSS のあとに読み、見た目だけを上書きする。
+   ホームと「大きく表示」のドライブは案 B（黒い背景・枠線を減らして角を丸く）。素材の欄と右の欄は案 A（今の色と枠線のまま、まとまりと図）。
+   大きさ・色の値は、見本で選んでもらった値と、実験的な初期値。 */
+
+/* ================ 案 B: ホーム ================ */
+.work.ui2 .ui2-drawer[data-view="list"], .work.ui2 .ui2-drawer.ui2-wide { --bg: #000; --p1: #1c1c1e; --p2: #2c2c2e; --edge: transparent; --line: rgba(255, 255, 255, 0.09); background: #000; }
+.ui2 .ui2-drawer[data-view="list"] { gap: 20px; }
+.ui2 .ui2-drawer[data-view="list"]:not(:has(.home-new:not([hidden]))) { padding-inline: max(20px, calc((100% - 820px) / 2)); }
+.ui2 .ui2-drawer[data-view="list"]:not(:has(.home-new:not([hidden])))::after { content: none; }
+.ui2 .ui2-drawer[data-view="list"] > .home-head { order: -3; gap: 10px; }
+.ui2 .home-head > .btn { border-radius: 14px; display: inline-flex; align-items: center; gap: 8px; }
+.ui2 #openFileBtn::before, .ui2 #homeDrive::before { content: ""; width: 20px; height: 20px; background: currentColor; -webkit-mask: url("./icons/media.svg") center / contain no-repeat; mask: url("./icons/media.svg") center / contain no-repeat; }
+.ui2 #homeDrive::before { -webkit-mask-image: url("./icons/cloud.svg"); mask-image: url("./icons/cloud.svg"); }
+.rf-hero { flex: 1 1 100%; order: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 18px 24px; margin-top: 12px; padding: 24px; border-radius: 14px; background: var(--p1); }
+.ui2 .ui2-drawer[data-view="list"]:has(.home-new:not([hidden])) .rf-hero { display: none; }
+.rf-flow { display: flex; align-items: flex-start; justify-content: center; margin-inline: auto; }
+.rf-node { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 92px; font-size: 12px; white-space: nowrap; }
+.rf-ico { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 20px; background: var(--p2); color: var(--fg2); }
+.rf-node.on .rf-ico, .rf-empty .rf-ico { background: rgba(95, 201, 189, 0.16); color: var(--ac); }
+.rf-ico svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rf-road { width: 36px; margin-top: 35px; border-top: 3px dotted #55555c; }
+.rf-go { flex: 1 1 240px; display: flex; flex-direction: column; gap: 10px; }
+.rf-go p { margin: 0; text-align: center; font-size: 12px; color: var(--fg2); }
+.ui2 .home-head .rf-go .pj-new { position: static; transform: none; width: 100%; min-height: 56px; border-radius: 14px; font-size: 16px; box-shadow: none; }
+
+/* 最近の編集 */
+.ui2 #librarySection:has(.library-item)::before { content: "最近の編集"; display: block; margin: 4px 0 12px; font-size: 17px; font-weight: 700; }
+.ui2 .ui2-drawer[data-view="list"] .library-item { border-radius: 14px; overflow: hidden; background: var(--p1); }
+.ui2 .ui2-drawer[data-view="list"] .library-item > :not(.home-thumb) { margin-inline: 12px; }
+.ui2 .ui2-drawer[data-view="list"] .library-item > .home-meta { margin-bottom: 12px; }
+.ui2 .ui2-drawer[data-view="list"] .home-thumb { border-radius: 0; }
+
+/* 保存とファイル: 行を 1 つの箱にまとめる */
+.ui2 .ui2-drawer[data-view="list"] > section[data-view="list"]:not(#librarySection) { border-top: 0; }
+.ui2 .ui2-drawer[data-view="list"] > section[data-view="list"]:not(#librarySection) > h2 { display: none; }
+.ui2 .ui2-drawer[data-view="list"] > section[data-view="list"]:not(#librarySection) .row { display: flex; flex-direction: column; gap: 1px; margin: 8px 0; border-radius: 14px; overflow: hidden; background: var(--line); }
+.ui2 .ui2-drawer[data-view="list"] > section[data-view="list"]:not(#librarySection) .row .btn { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 52px; margin: 0; padding: 0 16px; border: 0; border-radius: 0; background: var(--p2); font-size: 14px; }
+.ui2 .ui2-drawer[data-view="list"] > section[data-view="list"]:not(#librarySection) .row .btn::after { content: "›"; color: #8e8e93; font-size: 18px; }
+.ui2 .ui2-drawer[data-view="list"] > section[data-view="list"]:not(#librarySection) .row .btn[hidden] { display: none; }
+
+/* ================ 案 B: 「大きく表示」のドライブ ================ */
+.work.ui2 .below.ui2-drawer.ui2-wide { padding-inline: max(16px, calc((100% - 640px) / 2)); }
+.ui2 .ui2-drawer.ui2-wide > .ui2-drawer-head { display: grid; grid-template-columns: 116px minmax(0, 1fr) 116px; align-items: center; background: #000; border: 0; }
+.ui2 .ui2-wide .ui2-head-btns { display: contents; }
+.ui2 .ui2-wide #ui2DrawerWide { grid-column: 1; grid-row: 1; justify-self: start; min-height: 44px; border-radius: 14px; }
+.ui2 .ui2-wide .ui2-drawer-head > strong { grid-column: 2; grid-row: 1; justify-self: center; font-size: 20px; }
+.ui2 .ui2-wide #ui2DrawerClose { grid-column: 3; grid-row: 1; justify-self: end; }
+.ui2 .ui2-wide .btn { border-radius: 14px; }
+.ui2 .ui2-wide .dc { max-width: none; margin-bottom: 14px; padding: 28px 24px 16px; border: 0; border-radius: 14px; background: var(--p1); }
+.ui2 .ui2-wide .dc-map { max-height: 190px; }
+.ui2 .ui2-wide .dc-box { fill: var(--p2); }
+.ui2 .ui2-wide .dc-map .lit .dc-box { fill: rgba(95, 201, 189, 0.16); stroke: transparent; }
+.ui2 .ui2-wide .dc-head { text-align: center; font-size: 20px; margin-block: 18px 14px; }
+.ui2 .ui2-wide .dc-row { min-height: 52px; box-sizing: border-box; padding: 10px 16px; background: var(--p2); font-size: 14px; }
+.ui2 .ui2-wide #dcHead ~ .dc-row:not(.dc-row ~ .dc-row) { border-top: 0; border-radius: 14px 14px 0 0; }
+.ui2 .ui2-wide .dc-row:not(:has(~ .dc-row)) { border-radius: 0 0 14px 14px; }
+.ui2 .ui2-wide .dc-acts .btn { min-height: 56px; font-size: 16px; }
+.ui2 .ui2-wide #cloudOn .row > #cloudListBtn { flex: 1 1 100%; display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding: 0 16px; }
+.ui2 .ui2-wide #cloudOn .row > #cloudListBtn:disabled { display: none; }
+.ui2 .ui2-wide #cloudListBtn::after { content: "›"; color: #8e8e93; font-size: 18px; }
+.ui2 .ui2-wide .dc-more { border-radius: 14px; background: var(--p2); padding: 0 16px; }
+.ui2 .ui2-wide .dc-more[open] { padding-bottom: 12px; }
+.ui2 .ui2-wide .dc-more > summary { min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 8px; list-style: none; color: var(--fg); font-size: 14px; box-sizing: border-box; }
+.ui2 .ui2-wide .dc-more > summary::-webkit-details-marker { display: none; }
+.ui2 .ui2-wide .dc-more > summary::after { content: "›"; color: #8e8e93; font-size: 18px; }
+.ui2 .ui2-wide .dc-more[open] > summary::after { content: "⌄"; }
+
+/* ================ 案 A: 素材の欄 ================ */
+.ui2 section[data-view="media"] > h2 { display: none; }
+.rf-tabs { display: flex; margin: 0 0 10px; border-bottom: 1px solid var(--line); }
+.rf-tabs button { flex: 1; min-height: 44px; padding: 0; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--fg2); font: inherit; font-size: 13px; cursor: pointer; touch-action: manipulation; }
+.rf-tabs button[aria-pressed="true"] { color: var(--fg); font-weight: 700; border-bottom-color: var(--ac); }
+section[data-ml-filter="video"] #storeList .store-item[data-id]:not(:has(.ml-tile[data-kind="video"])),
+section[data-ml-filter="audio"] #storeList .store-item[data-id]:not(:has(.ml-tile[data-kind="audio"])),
+section[data-ml-filter="image"] #storeList .store-item[data-id]:not(:has(.ml-tile[data-kind="image"])) { display: none; }
+.rf-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 8px; text-align: center; }
+.rf-empty[hidden] { display: none; }
+.ui2 .rf-empty p { margin: 0; color: var(--fg2); }
+.ui2 #storeList .store-item[data-id] { padding: 6px; border: 1px solid var(--edge); border-radius: 10px; background: var(--p2); }
+.ui2 #storeList .store-item[data-id]:has(.pick[aria-pressed="true"]) { border-color: var(--ac); box-shadow: inset 0 0 0 2px var(--ac); }
+.ui2 section[data-view="media"] .row:has(> #startBtn:not(:disabled), > #appendBtn:not(:disabled)) { position: sticky; bottom: 0; z-index: 2; padding: 8px 0; background: var(--p1); }
+.ui2 section[data-view="media"] > p.warn { margin: 10px 0; padding: 0; border: 0; background: transparent; color: var(--fg2); text-align: center; font-size: 12px; }
+.ui2 section[data-view="media"] > #confirmText.warn, .ui2 section[data-view="media"] > #colorNote.warn { padding: 8px 10px; border: 1px solid var(--kf); color: var(--fg); text-align: left; }
+.ui2 .vs77-materials ul { border: 1px solid var(--edge); border-radius: 10px; overflow: hidden; gap: 0; padding: 0; }
+.ui2 .vs77-materials li + li { border-top: 1px solid var(--line); }
+.ui2 .vs77-materials .btn { border: 0; border-radius: 0; margin: 0; }
+
+/* ================ 案 A: 右の欄（まとまりごとの 1 つの一覧） ================ */
+.ui2-sec[data-sec="video"]:not([hidden]) { display: flex; flex-direction: column; }
+.ui2-sec[data-sec="video"] > :is(#photoPanel, #basicPanel, #maskPanel, #fxLook, #textTransform):not([hidden]) { display: contents; }
+.rf-group { margin: 6px 4px 6px; font-size: 12px; color: var(--fg2); }
+.rf-group[hidden] { display: none; }
+.ui2-sec-name { order: -1; }
+.rf-group[data-group="shape"] { order: 10; }
+.ui2-fold[data-fold="transform"] { order: 11; }
+.ui2-fold[data-fold="crop"] { order: 12; }
+.ui2-fold[data-fold="order"] { order: 13; }
+.rf-group[data-group="look"] { order: 20; }
+.ui2-fold[data-fold="opacity"] { order: 21; }
+.ui2-fold[data-fold="color"] { order: 22; }
+.ui2-fold[data-fold="blur"] { order: 23; }
+.ui2-fold[data-fold="key"] { order: 24; }
+.rf-group[data-group="etc"] { order: 30; }
+.ui2-fold[data-fold="mask"] { order: 31; }
+.ui2-fold[data-fold="track"] { order: 32; }
+.ui2-sec[data-sec="video"] > #replacePanel { order: 33; }
+.ui2 .ui2-props .ui2-fold { flex: none; margin: 0; border-radius: 0; border-bottom-width: 0; }
+.ui2 .ui2-props .ui2-fold[data-first] { border-top-left-radius: 10px; border-top-right-radius: 10px; }
+.ui2 .ui2-props .ui2-fold[data-last] { border-bottom-width: 1px; border-bottom-left-radius: 10px; border-bottom-right-radius: 10px; margin-bottom: 10px; }
+.ui2 .ui2-props .ui2-fold-head { min-height: 52px; font-weight: 400; }
+.ui2-props .ui2-fold-head[aria-expanded="true"] { font-weight: 700; }
+.ui2-props .ui2-fold-head::before, .ui2-props .ui2-fold-head[aria-expanded="true"]::before { content: none; transform: none; }
+.ui2-props .ui2-fold-head::after { content: "›"; margin-left: auto; color: var(--fg2); font-size: 18px; line-height: 1; transition: transform 0.2s; }
+.ui2-props .ui2-fold-head[aria-expanded="true"]::after { transform: rotate(90deg); }
+.ui2-props .ui2-fold-head i:not([hidden]) { margin-left: auto; }
+.ui2-props .ui2-fold-head i:not([hidden]) ~ * , .ui2-props .ui2-fold-head:has(i:not([hidden]))::after { margin-left: 0; }
+.ui2-props :is([data-fold="transform"], [data-fold="crop"], [data-fold="order"], [data-fold="opacity"], [data-fold="color"], [data-fold="blur"], [data-fold="key"], [data-fold="mask"], [data-fold="track"]) > .ui2-fold-head::before,
+.ui2-props :is([data-fold="transform"], [data-fold="crop"], [data-fold="order"], [data-fold="opacity"], [data-fold="color"], [data-fold="blur"], [data-fold="key"], [data-fold="mask"], [data-fold="track"]) > .ui2-fold-head[aria-expanded="true"]::before {
+  content: ""; flex: none; width: 20px; height: 20px; background: var(--ac); -webkit-mask: var(--rf-icon) center / contain no-repeat; mask: var(--rf-icon) center / contain no-repeat; }
+[data-fold="transform"] { --rf-icon: url("./icons/move.svg"); }
+[data-fold="crop"] { --rf-icon: url("./icons/crop.svg"); }
+[data-fold="order"] { --rf-icon: url("./icons/duplicate.svg"); }
+[data-fold="opacity"] { --rf-icon: url("./icons/drop.svg"); }
+[data-fold="color"] { --rf-icon: url("./icons/look.svg"); }
+[data-fold="blur"] { --rf-icon: url("./icons/effect.svg"); }
+[data-fold="key"] { --rf-icon: url("./icons/split.svg"); }
+[data-fold="mask"] { --rf-icon: url("./icons/graphic.svg"); }
+[data-fold="track"] { --rf-icon: url("./icons/tohead.svg"); }
+@media (prefers-reduced-motion: reduce) { .ui2-props .ui2-fold-head::after { transition: none; } }
+
+/* 細かい整え */
+.ui2 .ui2-drawer[data-view="list"] #libraryEmpty { text-align: center; color: var(--fg2); }
+.ui2 .ui2-drawer.ui2-wide > .ui2-drawer-head { margin-block: 8px 14px; }
