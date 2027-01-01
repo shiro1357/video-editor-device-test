@@ -337,6 +337,8 @@ export function createCloudControl(o) {
       changed();
       return r.status === 'ok' && r.link ? { status: 'ok', text: r.text, cloud: cloudInfo(r.link, r.doc) } : { status: r.status };
     },
+    /** 編集の一覧をそろえる係（share/home-sync.js）に貸すもの。ログインしていない・書き出し中・通信できないときは null。 */
+    homeParts: () => (storage && hasGrant() && canGo() ? { storage, settings: o.settings } : null),
     notice: () => o.settings.notice(),
     readNotice() { o.settings.clearNotice(); changed(); }
   };

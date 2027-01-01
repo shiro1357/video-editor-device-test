@@ -332,6 +332,26 @@ export function createEditLibrary(o) {
     },
 
     /**
+     * 一覧にだけ入れる（今の編集は変えない）。ドライブから受け取った編集用。
+     * expected: 置き換える 1 本の token。null は「まだ無いときだけ足す」。今の編集と同じものは current（触らない）。
+     * @param {{project: any, savedAtMs: number, expected: string|null}} i @returns {Promise<{status: string}>}
+     */
+    put(i) {
+      const doc = buildDoc(i.project, i.savedAtMs);
+      if (!doc) return Promise.resolve({ status: 'invalid-input' });
+      const id = doc.project.projectId;
+      return transact({ ids: [id] }, t => {
+        if (pidOf(t.get(CURRENT)) === id) return { status: 'current' };
+        const p = t.get(PREVIOUS);
+        if (pidOf(p) === id && !preserve(t, p)) return { status: 'differs' };
+        const e = t.get(EDIT_PREFIX + id);
+        if (i.expected === null ? e !== undefined : !e || e.saveToken !== i.expected) return { status: 'conflict' };
+        t.over({ saveToken: o.newToken(), doc });
+        return { status: 'ok' };
+      });
+    },
+
+    /**
      * 名前を変える。今の編集なら、今の枠も一緒に変える（返る current が true。開いている画面は、返った token・project で開き直す）。
      * @param {{projectId: string, name: string, expectedToken: string|null}} i @returns {Promise<any>}
      */

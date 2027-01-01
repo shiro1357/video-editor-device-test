@@ -22,7 +22,9 @@ import { frameToUs } from '../edit-core/index.js';
 import { startJsonDownload } from '../preview/save-json.js';
 import { createConnectivity } from '../pwa/connectivity.js';
 import { readAudioStreams } from './audio-info.js';
-import { createCloudControl } from './cloud-control.js';
+import { cloudName, createCloudControl } from './cloud-control.js';
+import { syncHome } from '../share/home-sync.js';
+import { md5 } from '../cloud-store/md5.js';
 import { googleMedia, googleParts } from './cloud-google.js';
 import { createCloudLog } from './cloud-log.js';
 import { createCloudPanel } from './cloud-panel.js';
@@ -713,7 +715,22 @@ const saveNow = () => {
 };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { stopPlayback(true); if (page.ed) { page.ed.engine.markAudioStale(); keepPlayLog(); } refresh(); saveNow(); } else cloud.resume(); });
 connectivity.subscribe(s => cloud.setOnline(s !== 'offline'));
-/** @type {any} */ (window).__editorCloud = { destination: () => cloud.destination(), setDestination: (/** @type {string} */ id) => cloud.setDestination(id), armNew: (/** @type {string|null} */ id) => cloud.armNew(id) }; // 保存先の欄（ui2/project-panel.js）
+/** ドライブと編集の一覧をそろえる（ui2/welcome.js）。開いている編集の入れ替えは、「ドライブから開く」と同じ道。 */
+async function syncHomeNow() {
+  const parts = cloud.homeParts();
+  if (!parts || page.busy || page.switching || page.exporting) return { status: 'busy', received: 0, sent: 0, both: 0, failed: 0 };
+  const r = await syncHome({
+    ...parts, library, buildText: editFileText, md5, now: () => Date.now(), nameOf: p => (p.name && p.name !== '編集' ? p.name : cloudName(new Date())),
+    open: () => (page.ed ? { projectId: page.ed.session.project.projectId, project: page.ed.session.project } : null),
+    replaceOpen: async (text, link) => {
+      const c = await claim(seenSlots());
+      return c.state === 'ok' && openFromCloud(text, { link: link.link, sent: link.sent }, c.token);
+    }
+  });
+  await libraryPanel.reload();
+  return r;
+}
+/** @type {any} */ (window).__editorCloud = { view: () => cloud.view(), login: () => cloud.login(), enable: () => cloud.enable(), disable: () => cloud.disable(), hasClientId: () => cloud.hasClientId(), syncHome: syncHomeNow, destination: () => cloud.destination(), setDestination: (/** @type {string} */ id) => cloud.setDestination(id), armNew: (/** @type {string|null} */ id) => cloud.armNew(id) }; // 保存先の欄（ui2/project-panel.js）
 cloud.start(); // 使っている端末だけ、ログインの部品を読む（窓は開かない）
 // 再読み込み・別のページへの移動: pagehide では書き終わる前にページが消えることがあるので、その手前でも書き始める（確認の画面は出さない）。
 // それでも間に合わなかった分は、saveNow が残した控えから、次に開いたときに拾う（VS-14。下の pickUpLastEdit）

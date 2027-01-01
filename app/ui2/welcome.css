@@ -1,0 +1,11 @@
+/* 開いた最初のログインの案内と、ホームの同期の行。大きさは実験的な初期値。 */
+.welcome { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, 0.88); }
+.welcome[hidden] { display: none; }
+.welcome-card { display: flex; flex-direction: column; gap: 12px; width: min(420px, 100%); padding: 28px 24px; border-radius: 14px; background: #1c1c1e; color: #fff; text-align: center; }
+.welcome-card h2 { margin: 0; font-size: 22px; }
+.welcome-card p { margin: 0; color: #c6cad1; font-size: 14px; }
+.welcome-card .btn { min-height: 52px; border-radius: 14px; border: 1px solid #4a505a; background: #2c2c2e; color: #fff; font-size: 16px; }
+.welcome-card .btn.main { border-color: transparent; background: #5fc9bd; color: #04201d; font-weight: 700; }
+.welcome-card .btn:disabled { opacity: 0.5; }
+.home-sync { flex: 1 1 100%; order: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--fg2); }
+.ui2 .ui2-drawer[data-view="list"]:has(.home-new:not([hidden])) .home-sync { display: none; }
