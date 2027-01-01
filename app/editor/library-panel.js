@@ -299,6 +299,8 @@ export function createLibraryPanel(page, { $, setText, say, redraw, exclusive, l
   $('libraryNewBtn').addEventListener('click', () => { armed = ''; status(messageFor('LIBRARY_NEW_HOW')); $('storeList').scrollIntoView({ block: 'center' }); });
 
   return {
+    /** 一覧を読み直す（ドライブから受け取ったあと）。 */
+    reload: () => reload(false),
     draw,
     reload: () => reload(true),
     /**

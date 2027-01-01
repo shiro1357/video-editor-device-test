@@ -10,7 +10,7 @@
   'use strict';
   root.APP_SHELL = {
     // キャッシュ名は 'app-shell-v2-' + フォルダー + ':' + version になる（sw.js）。
-    version: '2027-01-08.11',
+    version: '2027-01-08.12',
     files: [
     './index.html',
     './import-source/sources.js',
@@ -20,6 +20,9 @@
     './ui2/unify.css',
     './ui2/refine.css',
     './ui2/refine.js',
+    './ui2/welcome.js',
+    './ui2/welcome.css',
+    './share/home-sync.js',
     './ui2/icons/move.svg',
     './ui2/icons/crop.svg',
     './ui2/icons/drop.svg',
