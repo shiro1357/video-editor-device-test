@@ -1,0 +1,88 @@
+/* 部品の形をそろえる（VS-104）。ほかの CSS のあとに読み、見た目だけを上書きする。配置・動き・タイムラインの中身は変えない。
+   決まり: 左右の列は同じ幅（64px）、左右の欄も同じ幅。角の丸みは 6px（押す所）と 10px（まとまり）の 2 つ。
+   字は 11（絵の下）・12（補足）・14（本文とボタン）・16（見出し）。主役のボタンは青緑で横幅いっぱい、ほかは灰色。
+   選んでいる物は青緑の枠。切り替え（タブ）は下線。閉じるは右上の「×」。見本カードは 3 列で同じ形。 */
+:root { --r1: 6px; --r2: 10px; --rail: 64px; --side-l: 268px; --side-r: 268px; }
+@media (min-width: 1000px) { :root { --side-l: 360px; --side-r: 360px; } }
+
+/* ---- 左右対称: 列の幅 ---- */
+.work.ui2, .work.ui2.no-edit { grid-template-columns: var(--rail) auto minmax(0, 1fr) 0px var(--rail); }
+.work.ui2.props-open { grid-template-columns: var(--rail) auto minmax(0, 1fr) var(--side-r) var(--rail); }
+.ui2-side #ui2EditBtn[aria-pressed="true"] { background: transparent; color: var(--ac); border-color: var(--ac); }
+.ui2-rail .ui2-voicevox { color: var(--fg2); font-weight: 400; }
+
+/* ---- 左右対称: 操作の帯。ボタンはどれも同じ幅で、分割の左（5 個）と右（6 個）が同じ長さに広がる ----
+   13 個分の幅を 65 に分ける。左の 5 個は 6 ずつの場所の中央に 5 の幅で置き、分割と右の 6 個は 5 ずつ。 */
+.ui2 .ui2-tools:not(.kf-tools) { grid-template-columns: repeat(65, minmax(0, 1fr)); }
+.ui2 .ui2-tools:not(.kf-tools) .ui2-tool { grid-column: span 5; min-width: 0; }
+.ui2 .ui2-tools:not(.kf-tools) .ui2-tool:nth-child(-n+5) { grid-column: span 6; justify-self: center; width: calc(83.3333% - 2px); }
+.work.ui2.props-open:has(#below:not([data-view=""])) .ui2-tools:not(.kf-tools) { grid-template-columns: repeat(65, minmax(10.4px, 1fr)); }
+.ui2-tools .ui2-split:disabled { border-color: transparent; }
+
+/* ---- 角の丸み ---- */
+.ui2 .btn, .ui2 .ui2-rail-btn, .ui2 .ui2-tool, .export-overlay .btn, .ex2-screen .btn { border-radius: var(--r1); }
+.ui2 :is(input:not([type="checkbox"], [type="range"], [type="radio"]), select, textarea) { border-radius: var(--r1); }
+.ui2 :is(.warn, .export-box, .pz-menu, .vs77-card, .ui2-fold, .store-item, .library-item .home-thumb), #lengthPanel { border-radius: var(--r2); }
+.ui2 #playBtn { border-radius: 50%; }
+.ui2 .ui2-top .ui2-drive { border-radius: var(--r1); }
+
+/* ---- 字の大きさ ---- */
+.ui2-drawer h2, .ui2-drawer-head strong, .ui2-head strong, .ex2-head h2 { font-size: 16px; }
+.ui2-drawer h3, .ex2-screen h3 { font-size: 12px; color: var(--fg2); }
+.ui2-drawer p, .ui2-drawer label { font-size: 12px; }
+.ui2-drawer .warn { font-size: 12px; }
+
+/* ---- 欄の中のボタン: 横幅いっぱい・同じ幅で並ぶ ---- */
+.ui2 .ui2-drawer:not([data-view="list"]) .row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 8px 0; }
+.ui2 .ui2-drawer:not([data-view="list"]) .row > :is(.btn, select) { flex: 1 1 120px; min-height: 44px; margin: 0; }
+.ui2 .ui2-drawer :is(#textAddBtn, #bgmAddBtn, #importBtn, #cloudStartBtn) { min-height: 48px; background: var(--ac); color: var(--on); border-color: transparent; font-weight: 700; }
+
+/* ---- 切り替え（タブ）は下線で 1 種類 ---- */
+.ui2 .tpl-chips, .ui2 .gr-chips { gap: 0; padding: 0 0 8px; border-bottom: 0; }
+.ui2 .tpl-chips .tpl-chip, .ui2 .gr-chips .gr-chip { flex: 1 0 auto; min-height: 44px; padding: 0 12px; border: 0; border-bottom: 3px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; color: var(--fg2); font-size: 14px; }
+.ui2 .tpl-chips .tpl-chip[aria-pressed="true"], .ui2 .gr-chips .gr-chip[aria-pressed="true"] { border-bottom-color: var(--ac); color: var(--fg); font-weight: 700; }
+
+/* ---- 閉じるは「×」 ---- */
+.ui2 :is(#ui2DrawerClose, #ui2AlertsClose), .ex2-screen #ex2Close { width: 44px; min-width: 44px; padding: 0; font-size: 0; background: transparent; border-color: transparent; }
+:is(#ui2DrawerClose, #ui2AlertsClose, #ex2Close)::after { content: "×"; font-size: 22px; line-height: 1; }
+.ex2-screen #ex2Close { order: 1; margin-left: auto; }
+/* 欄の名前と同じ見出しは、くり返さない */
+#cloudSection > h2, section[data-view="settings"] > h2:first-child:not(:only-of-type) { display: none; }
+
+/* ---- 見本カード: どの欄も 3 列・同じ枠・絵は横長・名前は下の中央 ---- */
+.ui2 :is(.tp-grid, .tpl-grid, .gr-grid, .fx-cards, .mfx-cards, .fxd-cards) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 4px 0 8px; align-items: stretch; }
+.ui2 :is(.tp-card, .tpl-card, .gr-card, .fx-card, .mfx-card, .fxd-card) { width: auto; min-width: 0; min-height: 44px; margin: 0; padding: 4px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px;
+  border: 1px solid var(--edge); border-radius: var(--r2); background: var(--p2); color: var(--fg); font-size: 11px; line-height: 1.3; text-align: center; letter-spacing: 0; overflow-wrap: anywhere; }
+.ui2 :is(.tp-card, .tpl-card, .gr-card, .fx-card, .mfx-card)[aria-pressed="true"] { border-color: var(--ac); box-shadow: inset 0 0 0 2px var(--ac); }
+.ui2 :is(.tp-card canvas, .tpl-card .tpl-canvas, .fx-card .tpl-canvas, .mfx-card .tpl-canvas) { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border: 0; border-radius: var(--r1); }
+.ui2 .gr-card .gr-thumb { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: var(--r1); background: var(--p3); overflow: hidden; }
+.ui2 .gr-card .gr-thumb-pic canvas { height: 100%; width: auto; aspect-ratio: 1; }
+.ui2 .mfx-card > span:last-child { white-space: normal; letter-spacing: 0; }
+/* CSS で描いた絵（68×40）は、形を保ったままカードの幅へ広げる */
+@media (min-width: 1000px) { .ui2 :is(.fx-icon, .mfx-icon, .fxd-icon) { zoom: 1.4; } }
+
+/* ---- 書き出しと新規の欄も、右の欄と同じ幅 ---- */
+@media (orientation: landscape) { .ex2-screen { grid-template-columns: minmax(0, 1fr) var(--side-r); } }
+.ui2 .ui2-drawer[data-view="list"]:has(.home-new:not([hidden])) { padding-right: calc(var(--side-r) + 28px + env(safe-area-inset-right)); }
+.ui2 .ui2-drawer[data-view="list"] > .home-new:not([hidden]) { width: min(var(--side-r), 100%); }
+.ui2 .home-head .pj-new { width: min(var(--side-r), calc(100% - 40px)); min-height: 56px; border-radius: var(--r2); font-size: 16px; }
+
+/* ---- 長い説明は「？」の中へ ---- */
+.ui2 .ui2-help > summary, .ui2-help > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; font-size: 12px; color: var(--fg2); list-style: none; touch-action: manipulation; }
+.ui2-help > summary::-webkit-details-marker { display: none; }
+.ui2-help > summary::before { content: "？"; display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--edge); border-radius: 50%; font-size: 12px; }
+.ui2-help.ml-help > p, .ui2-help > p { margin: 0 0 8px; font-size: 12px; color: var(--fg2); }
+
+/* 左の欄を開いて操作の帯が狭いときも、名前は 2 行までに収める */
+@media (min-width: 1000px) {
+  .work.ui2:has(#below:not([data-view=""])) .ui2-tools .ui2-tool { margin: 0; padding-inline: 0; font-size: 10px; letter-spacing: -0.05em; word-break: keep-all; white-space: nowrap; }
+  .work.ui2:has(#below:not([data-view=""])) .ui2-tools:not(.kf-tools) .ui2-tool:nth-child(-n+5) { width: 83.3333%; }
+}
+/* 縦向きなど幅の狭い画面で左の欄を開いたら、操作の帯は横に送る（重ならないようにする） */
+@media (max-width: 999px) {
+  .work.ui2:has(#below:not([data-view=""])) .ui2-tools:not(.kf-tools) { grid-template-columns: repeat(65, minmax(10.4px, 1fr)); overflow-x: auto; scrollbar-width: none; }
+  .work.ui2:has(#below:not([data-view=""])) .ui2-transport { padding-inline: 2px; column-gap: 2px; overflow: hidden; }
+  .work.ui2:has(#below:not([data-view=""])) .ui2-time { font-size: 11px; }
+  .work.ui2:has(#below:not([data-view=""])) .ui2-playgroup { gap: 2px; }
+}
+section[data-view="settings"] > h2:has(+ .pj) { display: none; }
