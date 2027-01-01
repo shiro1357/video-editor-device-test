@@ -27,7 +27,9 @@
 .vs77-materials ul { list-style: none; margin: 0 0 10px; padding: 0; }
 .vs77-materials li { margin-bottom: 4px; }
 .ui2 .vs77-materials .btn { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 4px 10px; text-align: left; }
+.vs77-materials .btn { flex-wrap: wrap; }
 .vs77-materials .btn small { color: var(--fg2); white-space: nowrap; }
+.vs77-materials .btn .vs77-file { flex: 1 1 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 
 .bx-row[hidden] { display: none; }
 .ui2-side #vs77InfoBtn { white-space: pre-line; font-size: 10px; line-height: 1.2; }

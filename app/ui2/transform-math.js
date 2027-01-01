@@ -21,6 +21,18 @@ export function scaledBy(from, start, now, center) {
   return { x: round(from.x * r), y: round(from.y * r) };
 }
 
+/** 端の真ん中を start から now へ動かしたあとの、その向きだけの大きさ。中心からの、絵の軸（回したあとの向き）に沿った距離の比で変える。
+ * @param {number} from その向きの今の大きさ @param {{x: number, y: number}} start @param {{x: number, y: number}} now @param {{x: number, y: number}} center
+ * @param {'x'|'y'} axis @param {number} rotationDeg */
+export function stretchedBy(from, start, now, center, axis, rotationDeg) {
+  const r = rotationDeg * Math.PI / 180, u = axis === 'x' ? { x: Math.cos(r), y: Math.sin(r) } : { x: -Math.sin(r), y: Math.cos(r) };
+  const along = (/** @type {{x: number, y: number}} */ p) => (p.x - center.x) * u.x + (p.y - center.y) * u.y;
+  const base = along(start);
+  if (!(Math.abs(base) > 1)) return from;
+  const value = Math.max(Math.min(SCALE_MIN, from), Math.min(Math.max(SCALE_MAX, from), from * along(now) / base));
+  return Math.round(value * 1000) / 1000;
+}
+
 /** 切り抜いたあとの絵の 4 つの角の、プレビューの枠の中の位置（左上から時計回り）。
  * @param {{toSeq: (u: number, v: number) => {x: number, y: number}}} map @param {{left?: number, right?: number, top?: number, bottom?: number}|undefined} crop
  * @param {{w: number, h: number, k: number, size: {width: number, height: number}}} view */

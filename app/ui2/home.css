@@ -48,6 +48,7 @@
 .ui2 .home-new #pjPickMedia { min-height: 50px; flex: 3; }
 /* お知らせと確かめる欄は、一覧の上にも出す */
 .work.ui2:has(.ui2-drawer[data-view="list"]) :is(.ui2-alerts, .ui2-toast) { position: fixed; z-index: 31; }
+.work.ui2:has(.ui2-drawer[data-view="list"]) .ui2-toast { left: 6px; right: 6px; top: 4px; pointer-events: none; }
 .ui2 .ui2-drawer[data-view="list"]:has(.home-new:not([hidden])) .home-head .btn { padding: 0 10px; }
 .work.ui2:has(.ui2-drawer[data-view="list"]) .ui2-toast .hint { display: none; }
 

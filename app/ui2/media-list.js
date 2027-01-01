@@ -33,7 +33,9 @@ function tick() {
   list.replaceChildren(...rows.map(r => {
     const li = make('li'), b = make('button');
     b.type = 'button'; b.className = 'btn'; b.dataset.kind = r.asset.kind; b.disabled = !r.there;
-    b.append(make('span', r.name), ...(r.file ? [make('small', r.file)] : []), make('small', r.there ? 'プレビュー' : '素材一覧にありません'));
+    const file = make('small', r.file);
+    file.className = 'vs77-file';
+    b.append(make('span', r.name), make('small', r.there ? 'プレビュー' : '素材一覧にありません'), ...(r.file ? [file] : []));
     b.addEventListener('click', () => { void preview(r.asset.storageRef.slice(PREFIX.length)); });
     li.append(b);
     return li;
