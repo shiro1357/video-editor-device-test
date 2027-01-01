@@ -378,6 +378,12 @@ export function createCloudControl(o) {
       if (e && cur === e) { connect(e); void checkNewer(); }
       changed();
     },
+    /** ドライブとそろえて合わせる相手が決まったあと: 開いている編集の係を作り直す。 @param {string} projectId */
+    relink(projectId) {
+      const e = cur && cur.projectId === projectId ? cur : null;
+      if (!e || !e.sync || e.sync.link() || !o.settings.link(projectId)) return;
+      release(e); connect(e); changed();
+    },
     /** ドライブの編集データを消したあと: この端末の同期を切り、合わせていたファイルを忘れる。 @param {string} projectId */
     droppedRemote(projectId) {
       o.settings.setAutoSync(projectId, 'off'); o.settings.forgetLink(projectId);

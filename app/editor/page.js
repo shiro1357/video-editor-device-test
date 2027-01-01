@@ -310,6 +310,7 @@ function refreshStorage() {
   $('resumeBtn').disabled = page.busy;
   $('previousBtn').disabled = page.busy || page.slots.previous === 'empty';
   $('exportBtn').disabled = !page.ed;
+  $('previousBtn').classList.toggle('not-needed', !page.slots.broken); // 新しい画面では、今の編集が壊れたときだけ出す（home.css）
   $('openFileBtn').disabled = page.busy;
   setText($('openFileBtn'), page.confirming === 'file' ? '1 つ前に移してファイルを選ぶ' : 'ファイルから開く');
   $('fileConfirm').hidden = page.confirming !== 'file';
@@ -510,8 +511,9 @@ const exportPanel = createExporting(page, { $, setText, say, refresh, refuse, ex
 
 // ---- 編集の一覧（library-panel.js、VS-38） ----
 const library = createEditLibrary({ backend: createIdbBackend(), newToken: newId, newId: () => 'project-' + newId(), otherScreen: () => editingElsewhere(navigator.locks, pageId), pickUp: () => pickUp() });
-libraryPanel = createLibraryPanel(page, { $, setText, say, redraw, exclusive, library, editStore, mediaStore, editing, newMaterials, timelineReady, openEditor, closeEditor, headUs, cloud, leaveCurrent, openSaved, beginOpening, endOpening, firstPicture, refreshSlots, showMissing, showColorNote: () => showColorNote(), setAutoSync: setAutoSyncNow });
-driveManager = createDriveManager({ control: cloud, createMedia: googleMedia, library, mediaStore, settings: createCloudSettings(() => window.localStorage), newId, isBusy: () => page.busy || page.exporting });
+libraryPanel = createLibraryPanel(page, { $, setText, say, redraw, exclusive, library, editStore, mediaStore, editing, newMaterials, timelineReady, openEditor, closeEditor, headUs, cloud, leaveCurrent, openSaved, beginOpening, endOpening, firstPicture, refreshSlots, showMissing, showColorNote: () => showColorNote(), setAutoSync: setAutoSyncNow, exportProject });
+driveManager = createDriveManager({ control: cloud, createMedia: googleMedia, library, mediaStore, settings: createCloudSettings(() => window.localStorage), newId, isBusy: () => page.busy || page.exporting,
+  openProject: () => (page.ed ? page.ed.session.project : null), uploadProject: uploadProjectNow, removeProject: id => libraryPanel.removeProject(id), refreshMedia: () => refreshList() });
 
 // ---- つなぐ ----
 // ほかのボタンなどを押したら、入力中の文を先に入れる（iPad では、ボタンを押しても欄から抜けないことがある）
@@ -575,14 +577,15 @@ function download(text, name) {
     createAnchor: ({ url, filename }) => { const a = document.createElement('a'); a.href = url; a.download = filename; document.body.append(a); a.click(); a.remove(); }
   });
 }
-$('exportBtn').addEventListener('click', () => {
-  if (!page.ed) return;
-  const text = editFileText(page.ed.session.project, Date.now(), headUs());
+/** 編集をファイルに書き出す（開いていない編集は「…」の「書き出す」から）。 @param {any} project @param {number} timelineUs */
+function exportProject(project, timelineUs) {
+  const text = editFileText(project, Date.now(), timelineUs);
   if (!text) { say(messageFor('PROJECT_INVALID')); return; }
   download(text, editFileName(new Date()));
   storageLog.exported();
   setText($('openStatus'), '編集のファイルを書き出しました（動画そのものは入っていません）。');
-});
+}
+$('exportBtn').addEventListener('click', () => { if (page.ed) exportProject(page.ed.session.project, headUs()); });
 $('resumeBtn').addEventListener('click', () => { page.confirming = ''; void exclusive(async () => {
   if (stuck) { // 閉じる直前の編集を、先に戻してみる
     if (await pickUp() === 'failed') {
@@ -740,7 +743,23 @@ async function setAutoSyncNow(id, on) {
   window.dispatchEvent(new CustomEvent('autosync-changed'));
   await done;
   window.dispatchEvent(new CustomEvent('autosync-changed'));
-  if (on) await syncHomeNow().catch(() => {});
+  if (on) { await syncHomeNow().catch(() => {}); cloud.relink(id); }
+}
+/** ドライブの管理の「アップロード」: この端末の編集を、新しいファイルとして送り、同期をオンにする。 @param {string} id @returns {Promise<string>} 'ok' か、できなかった理由 */
+async function uploadProjectNow(id) {
+  if (!cloud.homeParts()) return 'login-required';
+  cloud.droppedRemote(id); // 前に合わせていたドライブのファイルを忘れて、新しく作る
+  const parts = /** @type {any} */ (cloud.homeParts());
+  await parts.removed?.clear('edit:' + id);
+  const found = page.ed && page.ed.session.project.projectId === id ? { status: 'ok', doc: { project: page.ed.session.project } } : await library.peek(id);
+  if (found.status !== 'ok') return found.status;
+  const project = /** @type {any} */ (found).doc.project, savedAtMs = Date.now(), text = editFileText(project, savedAtMs, 0);
+  if (text === null) return 'invalid-input';
+  const w = await parts.storage.create({ projectId: id, name: project.name && project.name !== '編集' ? project.name : cloudName(new Date()), text });
+  if (!w.id || !w.version) return w.status;
+  parts.settings.setLink(id, { link: { projectId: id, id: w.id, version: w.version, fingerprint: md5(text) }, sent: { savedAtMs, timelineUs: 0 }, at: savedAtMs, seen: [md5(JSON.stringify(project))] });
+  await setAutoSyncNow(id, true);
+  return 'ok';
 }
 /** @type {any} */ (window).__editorCloud = { view: () => cloud.view(), login: () => cloud.login(), enable: () => cloud.enable(), disable: () => cloud.disable(), hasClientId: () => cloud.hasClientId(), syncHome: syncHomeNow, destination: () => cloud.destination(), setDestination: (/** @type {string} */ id) => cloud.setDestination(id), armNew: (/** @type {string|null} */ id) => cloud.armNew(id), autoSync: (/** @type {string} */ id) => cloud.autoSync(id), setAutoSync: setAutoSyncNow }; // 保存先の欄（ui2/project-panel.js）
 cloud.start(); // 使っている端末だけ、ログインの部品を読む（窓は開かない）

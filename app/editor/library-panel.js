@@ -23,7 +23,7 @@ function dateText(iso) {
 }
 
 /** @param {any} page @param {any} deps 画面の道具（page.js の関数）と、保存・素材の係 */
-export function createLibraryPanel(page, { $, setText, say, redraw, exclusive, library, editStore, mediaStore, editing, newMaterials, timelineReady, openEditor, closeEditor, headUs, cloud, leaveCurrent, openSaved, beginOpening, endOpening, firstPicture, refreshSlots, showMissing, showColorNote, setAutoSync }) {
+export function createLibraryPanel(page, { $, setText, say, redraw, exclusive, library, editStore, mediaStore, editing, newMaterials, timelineReady, openEditor, closeEditor, headUs, cloud, leaveCurrent, openSaved, beginOpening, endOpening, firstPicture, refreshSlots, showMissing, showColorNote, setAutoSync, exportProject }) {
   /** 最後に読んだ一覧 @type {any[]} */ let items = [];
   /** 一覧を読んだときの、今の枠の saveToken @type {string|null} */ let listToken = null;
   /** 1 つ前の編集が、一覧の中身と分かれているときの名前（無ければ null） @type {string|null} */ let previousSplit = null;
@@ -144,7 +144,8 @@ export function createLibraryPanel(page, { $, setText, say, redraw, exclusive, l
         if (!(item.open && page.ed)) actions.append(button('開く', run(() => open(item.projectId, 0)), 'main library-open'));
         actions.append(
           button('名前を変える', () => { renaming = { key: item.key, value: item.name }; armed = ''; render(); }, 'library-rename'),
-          button('写し', run(() => duplicate(item)), 'library-dup'));
+          button('写し', run(() => duplicate(item)), 'library-dup'),
+          button('書き出す', run(() => exportFile(item)), 'library-export'));
         if (syncable) actions.append(button('ドライブに自動で同期: ' + (synced ? 'オン' : 'オフ'), () => {
           armed = '';
           void setAutoSync(item.projectId, !synced);
@@ -257,6 +258,13 @@ export function createLibraryPanel(page, { $, setText, say, redraw, exclusive, l
     if (r.status === 'ok') renaming = null;
     await done(r.status === 'ok' ? '名前を変えました。' + (r.current && page.ed ? '（元に戻すの履歴は残りません）' : '') : reason(r.status));
   }
+  /** この編集を、ファイルに書き出す（開いている編集は、画面の今の内容）。 @param {any} item */
+  async function exportFile(item) {
+    if (page.ed && item.open) { exportProject(page.ed.session.project, headUs()); return; }
+    const found = await library.peek(item.projectId);
+    if (found.status !== 'ok') { status(reason(found.status)); return; }
+    exportProject(found.doc.project, 0);
+  }
   /** @param {any} item */
   async function duplicate(item) {
     if (!await settled()) return;
@@ -308,6 +316,16 @@ export function createLibraryPanel(page, { $, setText, say, redraw, exclusive, l
   $('libraryNewBtn').addEventListener('click', () => { armed = ''; status(messageFor('LIBRARY_NEW_HOW')); $('storeList').scrollIntoView({ block: 'center' }); });
 
   return {
+    /** ドライブの管理から、この端末の編集を消す（確かめは呼ぶ側）。消えたら true。 @param {string} projectId */
+    async removeProject(projectId) {
+      await reload(true);
+      const item = items.find(i => i.projectId === projectId);
+      if (!item) return false;
+      forced.add(item.key); armed = '';
+      await exclusive(async () => { try { await remove(item); } catch (e) { status(messageFor(codeOf(e))); } });
+      await reload(true);
+      return !items.some(i => i.projectId === projectId);
+    },
     /** 一覧を読み直す（ドライブから受け取ったあと）。 */
     reload: () => reload(false),
     draw,

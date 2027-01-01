@@ -232,6 +232,8 @@ section.append(
   body, footer,
   el('p', { id: 'ex2Status', class: 'state', role: 'status', ariaLive: 'polite' }),
   results,
+  el('div', { id: 'ex2EditData' }, [el('h3', { text: '編集データ' }), el('p', { class: 'muted', text: '切り方・並べ方・文字などをファイルに残します（動画・音・写真そのものは入りません）。' }),
+    button('ex2EditFile', '編集をファイルに書き出す', () => $('exportBtn').click())]),
   el('p', { class: 'muted', text: 'この端末の中だけで作ります。元の素材と編集は変わりません。' })
 );
 

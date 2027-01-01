@@ -67,3 +67,6 @@
 
 /* 編集を開いていない間、editor/start-panel.css が画面の canvas を全部隠す。隠したいのは映像だけなので、一覧と左の欄の絵は出す */
 .work.ui2.no-edit .ui2-drawer canvas:not([hidden]) { display: block; }
+
+/* 「1 つ前の編集を開く」は今の編集が壊れたときだけ。「書き出す」は、各プロジェクトの「…」と、エクスポートの画面にある */
+#previousBtn.not-needed, #exportBtn { display: none !important; }
