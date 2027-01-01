@@ -81,8 +81,10 @@
 .tl-move[hidden] { display: none; }
 .ui2 .tl-move .btn { padding: 0 12px; }
 .ui2-tl-top #ui2KeyBtn { margin-left: auto; }
-/* 上の帯の真ん中のつまみ: 上下に引っぱって、タイムラインとプレビューの高さを変える */
-.ui2 .tl-grip { flex: none; margin: -3px auto; width: 96px; height: 44px; padding: 0; border: 0; background: transparent; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; touch-action: none; cursor: ns-resize; }
+/* 上の帯の真ん中のつまみ: 上下に引っぱって、タイムラインとプレビューの高さを変える。左右のボタンの数に関係なく、帯の真ん中に置く */
+.ui2-tl-top { position: relative; }
+.ui2 .tl-grip { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); flex: none; margin: 0; width: 96px; height: 44px; padding: 0; border: 0; background: transparent; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; touch-action: none; cursor: ns-resize; }
+.ui2 .tl-grip.tl-grip-flow { position: static; transform: none; margin: -3px auto; }
 .tl-grip i { width: 40px; height: 3px; border-radius: 2px; background: var(--fg2); }
 .tl-grip:focus-visible { outline: 2px solid var(--fg); }
 .work.ui2.no-edit .tl-grip { display: none; }

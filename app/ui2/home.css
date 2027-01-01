@@ -50,7 +50,7 @@
 .work.ui2:has(.ui2-drawer[data-view="list"]) :is(.ui2-alerts, .ui2-toast) { position: fixed; z-index: 31; }
 .work.ui2:has(.ui2-drawer[data-view="list"]) .ui2-toast { left: 6px; right: 6px; top: 4px; pointer-events: none; }
 .ui2 .ui2-drawer[data-view="list"]:has(.home-new:not([hidden])) .home-head .btn { padding: 0 10px; }
-.work.ui2:has(.ui2-drawer[data-view="list"]) .ui2-toast .hint { display: none; }
+.work.ui2:has(.ui2-drawer[data-view="list"]) .ui2-toast :is(.hint, .bgm-note, .note, #fontAlert, #tcAlert) { display: none; } /* 編集の中身についての知らせは、編集の画面だけ */
 
 /* 開くときの動き（見本の .3s）。動きを減らす設定では出さない */
 @media (prefers-reduced-motion: no-preference) {

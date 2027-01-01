@@ -364,6 +364,7 @@ function startPlay() {
 }
 function onPlayButton() {
   if (!page.ed || page.exporting) return;
+  if ($('below')?.dataset.view === 'list') return; // ホーム（一覧）が出ている間は、キーでも再生を始めない
   if (page.playing || page.startingPlay || page.wantPlay) { stopPlayback(true); refresh(); return; }
   const { session, queue, bridge, engine } = page.ed;
   if (!session.clips.length) return;
@@ -1047,4 +1048,4 @@ async function openAssets(assets) {
 /** @type {any} */ (window).__editorExport = exportPanel.screen;
 
 // 試験（headless Chromium）から状態を読むための窓口。画面の動きには使わない
-/** @type {any} */ (window).__editorPage = { get: () => page.ed, idle: () => !!page.ed && !page.busy && !page.switching && !page.exporting, report, isPlaying: () => page.playing, headFrame: () => headFrame(), visuals: stripVisuals, setTesting: (/** @type {any} */ v) => { page.testing = v; } };
+/** @type {any} */ (window).__editorPage = { get: () => page.ed, idle: () => !!page.ed && !page.busy && !page.switching && !page.exporting, report, isPlaying: () => page.playing, leave: () => { stopPlayback(true); say(null); refresh(); }, headFrame: () => headFrame(), visuals: stripVisuals, setTesting: (/** @type {any} */ v) => { page.testing = v; } };

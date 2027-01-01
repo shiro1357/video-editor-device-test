@@ -85,6 +85,10 @@ decorate();
 const editor = () => /** @type {any} */ (window).__editorPage;
 const current = () => editor()?.get() || null;
 const closeHome = () => { if (below.dataset.view === 'list') $('ui2DrawerClose').click(); };
+// 編集の画面からホームへ出たら、再生を止め、編集中の知らせを残さない（ホームでの操作の知らせは、このあと出る）
+new MutationObserver((/** @type {any} */ changes) => {
+  if (below.dataset.view === 'list' && changes[0].oldValue !== 'list' && current()) editor().leave();
+}).observe(below, { attributes: true, attributeFilter: ['data-view'], attributeOldValue: true });
 function repaint() {
   capture();
   for (const li of list.querySelectorAll('.library-item')) { const c = li.querySelector('.home-thumb canvas'); if (c) void paint(c, li.dataset.projectId || ''); }
