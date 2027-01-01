@@ -26,8 +26,10 @@ if (newBtn) head.append(newBtn);
 back.addEventListener('click', () => $('ui2DrawerClose').click());
 drive.addEventListener('click', () => /** @type {any} */ (document.querySelector('[data-open="drive"]') || $('ui2Drive')).click());
 
+/** ドライブの画面を開いたときの、開いていた編集の目印 @type {any} */ let managedMark = null;
 manage.addEventListener('click', () => {
-  drive.click();
+  managedMark = current()?.mark || null;
+  below.dispatchEvent(new CustomEvent('drive-from-home'));
   $('driveManager')?.scrollIntoView({ block: 'start' });
 });
 
@@ -113,6 +115,8 @@ let shown = false;
 function tick() {
   requestAnimationFrame(tick);
   const now = below.dataset.view === 'list', e = current(), mark = e?.mark || null, ready = !!editor()?.idle();
+  // ドライブの画面から別の編集を開いたら、編集の画面を見せる
+  if (below.dataset.fromHome && ready && mark !== managedMark) { delete below.dataset.fromHome; $('ui2DrawerClose').click(); }
   if (!now) { shown = false; wanted = null; leaving = null; lastMark = mark; return; }
   if (back.hidden !== !e) back.hidden = !e;
   if (!shown || (ready && mark !== lastMark)) { if (!e || ready) lastMark = mark; repaint(); }

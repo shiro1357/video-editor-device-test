@@ -147,9 +147,7 @@ export function createLibraryPanel(page, { $, setText, say, redraw, exclusive, l
           button('写し', run(() => duplicate(item)), 'library-dup'));
         if (syncable) actions.append(button('ドライブに自動で同期: ' + (synced ? 'オン' : 'オフ'), () => {
           armed = '';
-          const done = setAutoSync(item.projectId, !synced);
-          render();
-          void done.then(render);
+          void setAutoSync(item.projectId, !synced);
           status(synced ? 'このプロジェクトは、ドライブと同期しません（この端末だけの設定です）。' : 'このプロジェクトは、ドライブと自動で同期します。');
         }, 'library-sync'));
       }
@@ -305,6 +303,8 @@ export function createLibraryPanel(page, { $, setText, say, redraw, exclusive, l
     await openEditor(editorInput(cur.doc.project, back.prepared, back.view, { token: cur.token, savedAt: cur.doc.savedAt }, ''));
   }
 
+  // どのスイッチで切り替えても、一覧の印をそろえる
+  window.addEventListener('autosync-changed', () => render());
   $('libraryNewBtn').addEventListener('click', () => { armed = ''; status(messageFor('LIBRARY_NEW_HOW')); $('storeList').scrollIntoView({ block: 'center' }); });
 
   return {

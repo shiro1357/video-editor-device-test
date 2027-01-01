@@ -736,7 +736,10 @@ async function syncHomeNow() {
 }
 /** 「ドライブに自動で同期」の切り替え。オンにしたら、すぐにそろえる（開いていない編集も送る）。 @param {string} id @param {boolean} on */
 async function setAutoSyncNow(id, on) {
-  await cloud.setAutoSync(id, on);
+  const done = cloud.setAutoSync(id, on);
+  window.dispatchEvent(new CustomEvent('autosync-changed'));
+  await done;
+  window.dispatchEvent(new CustomEvent('autosync-changed'));
   if (on) await syncHomeNow().catch(() => {});
 }
 /** @type {any} */ (window).__editorCloud = { view: () => cloud.view(), login: () => cloud.login(), enable: () => cloud.enable(), disable: () => cloud.disable(), hasClientId: () => cloud.hasClientId(), syncHome: syncHomeNow, destination: () => cloud.destination(), setDestination: (/** @type {string} */ id) => cloud.setDestination(id), armNew: (/** @type {string|null} */ id) => cloud.armNew(id), autoSync: (/** @type {string} */ id) => cloud.autoSync(id), setAutoSync: setAutoSyncNow }; // 保存先の欄（ui2/project-panel.js）

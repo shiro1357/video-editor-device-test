@@ -28,8 +28,8 @@ Object.assign(NAMES, { effect: 'エフェクト', transition: 'トランジシ�
 function openDrawer(view) {
   if (drawer.dataset.view !== view) drawer.scrollTop = 0;
   drawer.dataset.view = view;
-  if (view !== 'drive') setWide(false);
-  $('ui2DrawerWide').hidden = view !== 'drive';
+  if (view !== 'drive') { setWide(false); delete drawer.dataset.fromHome; }
+  $('ui2DrawerWide').hidden = view !== 'drive' || !!drawer.dataset.fromHome;
   // 左の欄は縦いっぱいに開くので、開くときは右の欄を閉じる（VS-87）
   if (view && work.classList.contains('props-open')) { pinned = false; drawProps(); }
   setText($('ui2DrawerName'), /** @type {any} */ (NAMES)[view] || '');
@@ -44,7 +44,10 @@ function setWide(on) {
 }
 $('ui2DrawerWide').addEventListener('click', () => setWide(!drawer.classList.contains('ui2-wide')));
 for (const b of /** @type {any} */ (document.querySelectorAll('[data-open]'))) b.addEventListener('click', () => openDrawer(drawer.dataset.view === b.dataset.open ? '' : b.dataset.open));
-$('ui2DrawerClose').addEventListener('click', () => openDrawer(''));
+// ホームから開いたドライブの画面は、閉じるとホームへ戻る
+$('ui2DrawerClose').addEventListener('click', () => openDrawer(drawer.dataset.fromHome ? 'list' : ''));
+/** ホームの「ドライブの管理」（home.js）: 編集の画面へは移らず、ドライブの画面を画面いっぱいに開く。 */
+drawer.addEventListener('drive-from-home', () => { drawer.dataset.fromHome = '1'; openDrawer('drive'); setWide(true); });
 /** 今の部品が「下の欄へ」と送る所は、欄を開いてから見せる。 @param {string} buttonId @param {string} view @param {string} targetId */
 const goto = (buttonId, view, targetId) => $(buttonId).addEventListener('click', () => { openDrawer(view); $(targetId).scrollIntoView({ block: 'nearest' }); });
 goto('startDriveBtn', 'drive', 'cloudSection');
@@ -62,11 +65,11 @@ const drawAlerts = () => { const some = shownAlerts().length > 0, off = alertsCl
   if ($('ui2Alerts').hidden !== off) $('ui2Alerts').hidden = off;
   if ($('ui2AlertsOpen').hidden !== button) $('ui2AlertsOpen').hidden = button; // 閉じても、開き直せる
 };
-function openAlerts() { setWide(false); alertsClosed = false; drawAlerts(); }
+function openAlerts() { if (!drawer.dataset.fromHome) setWide(false); alertsClosed = false; drawAlerts(); }
 let alertsBefore = /** @type {string[]} */ ([]);
 new MutationObserver(() => {
   const now = shownAlerts();
-  if (now.some(id => !alertsBefore.includes(id))) { alertsClosed = false; setWide(false); } // 新しく出たものは、閉じていても見せる
+  if (now.some(id => !alertsBefore.includes(id))) { alertsClosed = false; if (!drawer.dataset.fromHome) setWide(false); } // 新しく出たものは、閉じていても見せる
   alertsBefore = now;
   drawAlerts();
 }).observe($('ui2Alerts'), { subtree: true, attributes: true, attributeFilter: ['hidden'] });
