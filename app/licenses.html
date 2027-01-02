@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>ShiroCut ライセンス表示</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;font:16px/1.75 system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:24px 16px 56px;overflow-wrap:anywhere}
+h1{font-size:24px}h2{font-size:18px;margin-top:32px}
+a{color:LinkText}
+</style>
+</head>
+<body>
+<main>
+<h1>ShiroCut ライセンス表示</h1>
+<p>ShiroCut は、次の公開されている部品を使っています。各部品の著作権は、それぞれの作者にあります。どれも保証はありません。</p>
+
+<h2>動画の変換部品（ffmpeg.wasm）</h2>
+<p>@ffmpeg/core 0.12.10（改変なし）。FFmpeg n5.1.4、x264、x265 などを含み、全体の使用条件は <a href="./vendor/ffmpeg/LICENSE-GPL-2.0.txt">GNU GPL 2.0</a> かそれ以降です。this software uses libraries from the FFmpeg project.</p>
+<ul>
+<li><a href="../ffmpeg-source/">この版の元のコード（ソースコード）一式</a></li>
+<li><a href="./licenses/ffmpeg-core-notices.txt">含まれる部品の著作権表示と使用条件</a></li>
+<li>この部品を直接呼び出す ShiroCut のコード（<a href="./video/convert-worker.js">convert-worker.js</a>、<a href="./video/convert-args.js">convert-args.js</a>）も、GPL 2.0 かそれ以降で使えます。</li>
+</ul>
+
+<h2>そのほかの部品</h2>
+<ul>
+<li>Mediabunny（動画の読み書き）: <a href="./vendor/mediabunny/LICENSE-mediabunny.txt">Mozilla Public License 2.0</a>。元のコード: <a href="https://github.com/Vanilagy/mediabunny">github.com/Vanilagy/mediabunny</a></li>
+<li>MP4Box.js 2.6.0: <a href="./vendor/mp4box-2.6.0/LICENSE">BSD 3-Clause License</a></li>
+<li>Rolldown（MP4Box.js に付く小さな部品）: <a href="./licenses/mit-notices.txt">MIT License</a></li>
+<li>Transformers.js 3.8.1（自動字幕、Copyright Hugging Face）: <a href="./licenses/Apache-2.0.txt">Apache License 2.0</a></li>
+<li>ONNX Runtime Web（Copyright Microsoft Corporation）と @huggingface/jinja: <a href="./licenses/mit-notices.txt">MIT License</a></li>
+<li>MediaPipe Tasks Vision 0.10.35 と Selfie Segmenter（人の切り抜き、Copyright The MediaPipe Authors / Google LLC）: <a href="./licenses/Apache-2.0.txt">Apache License 2.0</a></li>
+<li>Noto Sans JP（文字。字の数を減らし、太字に固定したもの）: <a href="./vendor/fonts/OFL.txt">SIL Open Font License 1.1</a></li>
+<li>聞き取りのモデル Whisper base（自動字幕を使うときに huggingface.co から受け取ります）: <a href="https://huggingface.co/onnx-community/whisper-base">配布元</a></li>
+</ul>
+</main>
+</body>
+</html>

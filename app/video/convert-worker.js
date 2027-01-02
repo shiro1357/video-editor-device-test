@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later（ffmpeg.wasm を直接呼ぶ部分。全文は ../vendor/ffmpeg/LICENSE-GPL-2.0.txt）
 // 変換を画面と別の場所で動かす（画面が固まらないように）。中止は、呼ぶ側がこの worker を止める。
 import createFFmpegCore from '../vendor/ffmpeg/ffmpeg-core.js';
 import { CONVERT_MAX_AUDIO_SECONDS, CONVERT_MAX_SECONDS, audioArgs, convertArgs, logSeconds } from './convert-args.js';
