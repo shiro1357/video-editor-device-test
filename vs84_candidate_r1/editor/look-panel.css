@@ -1,4 +1,0 @@
-/* 見せ方の欄（VS-40）。欄の形は、文字・音の欄（page.css の .text-panel・.sound-row）と同じ。 */
-#lookBtn[aria-pressed="true"] { border-color: var(--ac); box-shadow: inset 0 0 0 2px var(--ac); }
-.look-panel .toggle { padding: 0; }
-.look-toggles { display: flex; flex-wrap: wrap; gap: 0 18px; }

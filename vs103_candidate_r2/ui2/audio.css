@@ -1,7 +1,0 @@
-/* 右の欄の「オーディオ」と音量メーター（VS-67）。ui2.css の後に読む。大きさと色は、実験的な初期値。 */
-.ui2 .audio-panel h3 { margin: 10px 0 2px; font-size: 12px; color: var(--fg2); }
-.ui2 .ui2 .audio-panel .bx-buttons .btn { min-height: 44px; }
-.ui2 .ui2-meter { opacity: 1; }
-.ui2-meter i { position: relative; overflow: hidden; }
-.ui2-meter b { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: var(--ac); }
-.ui2-meter b[data-over="true"] { background: var(--kf); }
