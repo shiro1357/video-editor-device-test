@@ -1076,6 +1076,8 @@ async function openAssets(assets) {
 /** @type {any} */ (window).__editorClips = { openAssets };
 /** editor2.html の書き出し画面（VS-70）の窓口 */
 /** @type {any} */ (window).__editorExport = exportPanel.screen;
+/** 読み直すと途中のものが止まる間は true（ui2/update-notice.js）。 */
+/** @type {any} */ (window).__editorBusy = () => !!(page.busy || page.exporting || page.switching);
 
 // 試験（headless Chromium）から状態を読むための窓口。画面の動きには使わない
 /** @type {any} */ (window).__editorPage = { get: () => page.ed, idle: () => !!page.ed && !page.busy && !page.switching && !page.exporting, report, isPlaying: () => page.playing, leave: () => { stopPlayback(true); say(null); refresh(); }, headFrame: () => headFrame(), visuals: stripVisuals, setTesting: (/** @type {any} */ v) => { page.testing = v; } };

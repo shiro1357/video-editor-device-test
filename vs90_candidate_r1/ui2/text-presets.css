@@ -1,5 +1,0 @@
-/* 「テキスト」の欄の見本（VS-86） */
-.tp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.tp-card { min-height: 56px; padding-left: 4px; padding-right: 4px; font-size: 13px; }
-.tp-decor { flex-wrap: wrap; }
-.tp-color { width: 44px; height: 44px; padding: 2px; }

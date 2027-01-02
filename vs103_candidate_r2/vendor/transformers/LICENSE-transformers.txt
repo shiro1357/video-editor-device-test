@@ -1,6 +1,0 @@
-Transformers.js 3.8.1 (transformers.min.js, ort-wasm-simd-threaded.jsep.mjs, ort-wasm-simd-threaded.jsep.wasm)
-  https://www.npmjs.com/package/@huggingface/transformers  Apache License 2.0  Copyright Hugging Face
-  ONNX Runtime Web (bundled)  MIT License  Copyright Microsoft Corporation
-The speech model is not included here. It is downloaded on first use from
-  https://huggingface.co/onnx-community/whisper-base  (OpenAI Whisper base; Apache License 2.0 / MIT for the original weights)
-transformers.min.js: the trailing sourceMappingURL comment was removed. No other changes.
