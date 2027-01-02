@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later（ffmpeg.wasm を直接呼ぶ部分。全文は ../vendor/ffmpeg/LICENSE-GPL-2.0.txt）
 // そのままでは取り込めない動画を、使える形（MP4・H.264 8 ビット 4:2:0・AAC ステレオ）に変換するときの決まり。DOM に触らない。
 
 /** 変換すれば使えるようになる見込みのある、断る理由。HDR は色を合わせられないので入れない。 */
